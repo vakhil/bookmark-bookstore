@@ -234,74 +234,42 @@
 
     <!-- ==================== TAB: SELL (MULTI-BOOK TRANSACTIONS & PHOTO SCAN SELLING) ==================== -->
     <section id="tabCart" class="tab-pane">
-      <!-- STEP 1: COLLECT & SAVE CUSTOMER PHONE NUMBER & NAME FIRST -->
-      <div id="savedCustomersSection" class="clean-card" style="margin-bottom: 1.25rem; background: linear-gradient(180deg, #ffffff 0%, #eff6ff 100%); border: 2px solid #93c5fd; border-radius: 16px; padding: 1.25rem; box-shadow: 0 4px 16px rgba(37, 99, 235, 0.08);">
-        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.65rem; margin-bottom: 0.85rem; border-bottom: 1px solid #dbeafe; padding-bottom: 0.65rem;">
-          <div>
-            <h3 style="margin: 0; font-size: 1.15rem; font-weight: 800; color: #1e3a8a; display: flex; align-items: center; gap: 0.45rem;">
-              <span>👤</span> Step 1: Customer Details (Optional) &amp; Total Price
-            </h3>
-            <p style="margin: 0.2rem 0 0; font-size: 0.83rem; color: #1e40af;">
-              Phone number and name are optional (profile is saved only if a valid 10-digit number is entered). Upload a photo anytime to scan books, sell them, and go to Reports.
-            </p>
-          </div>
+      <!-- SELL DETAILS: PHONE (OPTIONAL), NAME (OPTIONAL), SELL AMOUNT -->
+      <div id="savedCustomersSection" class="clean-card" style="margin-bottom: 1rem; background: linear-gradient(180deg, #ffffff 0%, #eff6ff 100%); border: 2px solid #93c5fd; border-radius: 16px; padding: 1.25rem; box-shadow: 0 4px 16px rgba(37, 99, 235, 0.08);">
+        <div style="margin-bottom: 0.85rem; border-bottom: 1px solid #dbeafe; padding-bottom: 0.55rem;">
+          <h3 style="margin: 0; font-size: 1.15rem; font-weight: 800; color: #1e3a8a; display: flex; align-items: center; gap: 0.45rem;">
+            <span>💰</span> Sell Details
+          </h3>
+          <p style="margin: 0.2rem 0 0; font-size: 0.82rem; color: #1e40af;">
+            Phone number and name are optional (if a valid 10-digit phone is entered, the user profile is saved; otherwise nothing is saved).
+          </p>
         </div>
 
-        <!-- Quick Save Customer Form -->
-        <div style="display: flex; gap: 0.65rem; flex-wrap: wrap; align-items: flex-end; margin-bottom: 1rem;">
+        <div style="display: flex; gap: 0.75rem; flex-wrap: wrap; align-items: flex-end;">
           <div style="flex: 1; min-width: 150px;">
             <label for="savedCustPhone" style="display: block; font-size: 0.78rem; font-weight: 700; color: #1e3a8a; margin-bottom: 0.25rem;">Phone Number (Optional)</label>
-            <input type="tel" id="savedCustPhone" class="form-control" placeholder="e.g. 9876543210" style="width: 100%; border-radius: 8px; border: 1px solid #93c5fd; padding: 0.52rem 0.75rem; font-size: 0.92rem;">
+            <input type="tel" id="savedCustPhone" class="form-control" placeholder="e.g. 9876543210" style="width: 100%; border-radius: 8px; border: 1px solid #93c5fd; padding: 0.55rem 0.75rem; font-size: 0.94rem;">
           </div>
           <div style="flex: 1; min-width: 150px;">
-            <label for="savedCustName" style="display: block; font-size: 0.78rem; font-weight: 700; color: #1e3a8a; margin-bottom: 0.25rem;">Customer Name (Optional)</label>
-            <input type="text" id="savedCustName" class="form-control" placeholder="e.g. Rahul Sharma" style="width: 100%; border-radius: 8px; border: 1px solid #93c5fd; padding: 0.52rem 0.75rem; font-size: 0.92rem;">
+            <label for="savedCustName" style="display: block; font-size: 0.78rem; font-weight: 700; color: #1e3a8a; margin-bottom: 0.25rem;">Name (Optional)</label>
+            <input type="text" id="savedCustName" class="form-control" placeholder="e.g. Rahul Sharma" style="width: 100%; border-radius: 8px; border: 1px solid #93c5fd; padding: 0.55rem 0.75rem; font-size: 0.94rem;">
           </div>
           <div style="flex: 0.85; min-width: 150px;">
-            <label for="savedCustPrice" style="display: flex; justify-content: space-between; align-items: center; font-size: 0.78rem; font-weight: 700; color: #064e3b; margin-bottom: 0.25rem;">
-              <span>Total Price (₹)</span>
-              <span style="font-size: 0.68rem; color: #dc2626; background: #fee2e2; padding: 0.05rem 0.35rem; border-radius: 4px; font-weight: 800;">Required</span>
-            </label>
-            <input type="number" step="any" min="1" required id="savedCustPrice" class="form-control" placeholder="e.g. 500" style="width: 100%; border-radius: 8px; border: 1.5px solid #10b981; padding: 0.52rem 0.75rem; font-size: 0.95rem; font-weight: 800; color: #064e3b; background: #f0fdf4;">
-          </div>
-          <button type="button" id="btnSaveCustomerProfile" class="btn btn-primary" style="background: #2563eb; border: none; padding: 0.55rem 1.2rem; font-weight: 800; border-radius: 8px; height: 40px; cursor: pointer;">
-            💾 Save Customer
-          </button>
-          <button type="button" id="btnDirectPhotoUploadSale" class="btn btn-primary" style="background: #10b981; border: none; padding: 0.55rem 1.2rem; font-weight: 800; border-radius: 8px; height: 40px; cursor: pointer;">
-            📁 Upload Photo
-          </button>
-        </div>
-
-        <!-- Saved Customers List -->
-        <div>
-          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem; flex-wrap: wrap; gap: 0.5rem;">
-            <span style="font-size: 0.85rem; font-weight: 800; color: #1e3a8a;">
-              📋 Saved Customers (<span id="savedCustomersCount">0</span>)
-            </span>
-            <input type="search" id="savedCustSearchInput" placeholder="Filter by name or phone..." style="font-size: 0.8rem; padding: 0.3rem 0.65rem; border: 1px solid #bfdbfe; border-radius: 9999px; background: #ffffff; width: 200px;">
-          </div>
-          <div id="savedCustomersList" style="display: flex; flex-direction: column; gap: 0.5rem; max-height: 260px; overflow-y: auto;">
-            <div style="font-size: 0.82rem; color: #64748b; padding: 0.5rem;">Loading saved customers...</div>
+            <label for="savedCustPrice" style="display: block; font-size: 0.78rem; font-weight: 700; color: #064e3b; margin-bottom: 0.25rem;">Sell Amount (₹)</label>
+            <input type="number" step="any" min="1" id="savedCustPrice" class="form-control" placeholder="e.g. 500" style="width: 100%; border-radius: 8px; border: 1.5px solid #10b981; padding: 0.55rem 0.75rem; font-size: 0.98rem; font-weight: 800; color: #064e3b; background: #f0fdf4;">
           </div>
         </div>
       </div>
 
-      <!-- PHOTO SCAN STATUS & PREVIEW (SHOWN WHEN UPLOADING PHOTO FOR A SAVED CUSTOMER) -->
+      <!-- UPLOAD PHOTO OF BOOKS (BELOW SELL DETAILS) -->
       <input type="file" id="photoSaleFileInput" accept="image/*" style="display: none;">
-      <div id="photoSaleSection" class="clean-card" style="display: none; margin-bottom: 1.25rem; background: linear-gradient(180deg, #ffffff 0%, #f0fdf4 100%); border: 2px solid #86efac; border-radius: 16px; padding: 1.15rem; box-shadow: 0 4px 16px rgba(16, 185, 129, 0.1);">
-        <div id="activeSavedCustomerBanner" style="display: none; margin-bottom: 0.5rem; padding: 0.65rem 0.9rem; background: #dbeafe; border: 1.5px solid #3b82f6; border-radius: 10px; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem;">
-          <div style="font-size: 0.88rem; color: #1e3a8a; font-weight: 700;">
-            👤 Uploading Photo for: <span id="activeSavedCustomerLabel" style="font-weight: 900;"></span>
-          </div>
-          <div style="display: flex; gap: 0.4rem; align-items: center;">
-            <button type="button" class="btn btn-sm btn-primary" onclick="document.getElementById('photoSaleFileInput').click()" style="background: #10b981; border: none; font-size: 0.78rem; font-weight: 700; padding: 0.3rem 0.7rem;">
-              📁 Upload Photo
-            </button>
-            <button type="button" id="btnClearActiveSavedCustomer" class="btn btn-sm btn-outline" style="font-size: 0.76rem; padding: 0.25rem 0.55rem; border-color: #3b82f6; color: #1e3a8a;">
-              ✕ Clear
-            </button>
-          </div>
-        </div>
+      <div id="photoSaleSection" class="clean-card" style="display: block; margin-bottom: 1.25rem; background: linear-gradient(180deg, #ffffff 0%, #f0fdf4 100%); border: 2px solid #86efac; border-radius: 16px; padding: 1.35rem; box-shadow: 0 4px 16px rgba(16, 185, 129, 0.1); text-align: center;">
+        <button type="button" id="btnDirectPhotoUploadSale" class="btn btn-primary" style="background: linear-gradient(135deg, #10b981 0%, #059669 100%); border: none; padding: 0.9rem 1.8rem; font-size: 1.05rem; font-weight: 800; border-radius: 12px; cursor: pointer; display: inline-flex; align-items: center; gap: 0.55rem; box-shadow: 0 4px 14px rgba(16, 185, 129, 0.3);">
+          <span>📁</span> Upload Photo of Books
+        </button>
+        <p style="margin: 0.6rem 0 0; font-size: 0.84rem; color: #166534;">
+          Books found in a rack will be removed automatically and the sale will be sent to Reports.
+        </p>
 
         <!-- Scanning Progress Indicator -->
         <div id="photoSaleLoading" style="display: none; padding: 1.25rem; text-align: center; background: #f8fafc; border-radius: 10px; margin-top: 0.85rem; border: 1px solid #e2e8f0;">
@@ -310,12 +278,12 @@
             Scanning photograph with Multimodal AI...
           </div>
           <div style="font-size: 0.82rem; color: #64748b; margin-top: 0.2rem;">
-            Detecting book titles, authors, and cross-referencing with internal library inventory...
+            Detecting book titles and removing matched copies from racks...
           </div>
         </div>
 
         <!-- Scanned Photo Preview & Detected Status Summary -->
-        <div id="photoSalePreviewContainer" style="display: none; margin-top: 1rem; background: #ffffff; border: 1px solid #bbf7d0; border-radius: 12px; padding: 0.85rem;">
+        <div id="photoSalePreviewContainer" style="display: none; margin-top: 1rem; background: #ffffff; border: 1px solid #bbf7d0; border-radius: 12px; padding: 0.85rem; text-align: left;">
           <div style="display: flex; gap: 0.85rem; align-items: center; flex-wrap: wrap;">
             <img id="photoSaleThumbnail" src="" alt="Scanned books" style="width: 75px; height: 95px; object-fit: cover; border-radius: 8px; border: 1.5px solid #86efac; box-shadow: 0 2px 8px rgba(0,0,0,0.08);">
             <div style="flex: 1; min-width: 220px;">
@@ -334,17 +302,8 @@
         </div>
       </div>
 
-      <!-- Empty Cart View -->
-      <div id="cartEmptyView" class="empty-prompt" style="display: none; padding: 3.5rem 1.5rem; text-align: center;">
-        <div class="prompt-icon" style="font-size: 3rem; margin-bottom: 0.75rem;">🛒</div>
-        <h3 style="font-size: 1.2rem; font-weight: 800; color: var(--text-main); margin-bottom: 0.4rem;">Your Cart is Empty</h3>
-        <p style="color: var(--text-muted); font-size: 0.9rem; max-width: 440px; margin: 0 auto 1.5rem auto; line-height: 1.5;">
-          Browse <b>Search</b> or <b>Genre</b>, click <b>🛒 Add to Cart</b> on any book, then return here to place your order and record the total transaction.
-        </p>
-        <button type="button" class="btn btn-primary" onclick="switchToSearchTab('')" style="padding: 0.65rem 1.4rem; font-weight: 700;">
-          🔍 Browse &amp; Search Books
-        </button>
-      </div>
+      <!-- Empty Cart View (hidden so Upload Photo stays front and center) -->
+      <div id="cartEmptyView" class="empty-prompt" style="display: none !important;"></div>
 
       <!-- Non-Empty Cart View -->
       <div id="cartContentView" style="display: none;">
@@ -1106,6 +1065,6 @@
 
   </div> <!-- End #appGuardedContent -->
 
-  <script src="/app.js?v=4.9"></script>
+  <script src="/app.js?v=5.0"></script>
 </body>
 </html>

@@ -6281,8 +6281,6 @@ function clearActiveSavedCustomer() {
   window.activeSavedCustomerId = null;
   const banner = document.getElementById('activeSavedCustomerBanner');
   if (banner) banner.style.display = 'none';
-  const photoSection = document.getElementById('photoSaleSection');
-  if (photoSection) photoSection.style.display = 'none';
 }
 
 function selectSavedCustomerForPhoto(cust) {

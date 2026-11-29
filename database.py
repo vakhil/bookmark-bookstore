@@ -146,6 +146,19 @@ def ensure_schema(conn):
             cursor.execute("CREATE INDEX IF NOT EXISTS idx_sc_status ON saved_customers(status)")
             cursor.execute("CREATE INDEX IF NOT EXISTS idx_sc_phone ON saved_customers(customer_phone)")
             cursor.execute("CREATE INDEX IF NOT EXISTS idx_sc_created_at ON saved_customers(created_at DESC)")
+            cursor.execute("""
+                CREATE TABLE IF NOT EXISTS user_profiles (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    phone TEXT UNIQUE NOT NULL,
+                    name TEXT DEFAULT '',
+                    total_spent REAL DEFAULT 0.0,
+                    total_orders INTEGER DEFAULT 0,
+                    last_order_id TEXT DEFAULT '',
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                )
+            """)
+            cursor.execute("CREATE INDEX IF NOT EXISTS idx_up_phone ON user_profiles(phone)")
             conn.commit()
         except Exception:
             pass
@@ -619,6 +632,20 @@ def init_db(force_reseed: bool = False):
                 notes TEXT DEFAULT '',
                 status TEXT DEFAULT 'PENDING',
                 order_id TEXT DEFAULT '',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+        """)
+
+        # 10. User profiles table (stores only users with valid 10-digit phone numbers)
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS user_profiles (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                phone TEXT UNIQUE NOT NULL,
+                name TEXT DEFAULT '',
+                total_spent REAL DEFAULT 0.0,
+                total_orders INTEGER DEFAULT 0,
+                last_order_id TEXT DEFAULT '',
                 created_at TEXT NOT NULL,
                 updated_at TEXT NOT NULL
             )
@@ -1546,6 +1573,7 @@ def sell_book(
         """, (
             tx_ref, buyer_name.strip(), buyer_phone.strip(), order_total, now_iso, notes.strip(), user
         ))
+        upsert_user_profile(cursor, buyer_phone, buyer_name, order_total, tx_ref, now_iso)
 
         # Step 5: Audit log
         cursor.execute("""
@@ -1779,6 +1807,7 @@ def sell_books_bulk(
             """, (
                 order_id, buyer_name.strip(), buyer_phone.strip(), round(final_total, 2), now_iso, shared_notes.strip(), user
             ))
+            upsert_user_profile(cursor, buyer_phone, buyer_name, round(final_total, 2), order_id, now_iso)
 
         conn.commit()
         conn.close()
@@ -2061,8 +2090,10 @@ def sell_photo_scanned_books(
             now_iso, notes.strip(), user
         ))
 
-        # Mark saved customer record as COMPLETED if this sale came from a saved customer,
-        # otherwise save profile only if a valid 10-digit phone number was provided.
+        # Save user profile to user_profiles table ONLY if a valid 10-digit phone number is provided
+        upsert_user_profile(cursor, buyer_phone, buyer_name, round(final_total, 2), order_id, now_iso)
+
+        # Mark saved customer record as COMPLETED if this sale came from a saved customer
         if saved_customer_id is not None:
             try:
                 cursor.execute("""
@@ -2072,16 +2103,6 @@ def sell_photo_scanned_books(
                 """, (order_id, now_iso, int(saved_customer_id)))
             except Exception as e:
                 print(f"Notice updating saved_customer {saved_customer_id}: {e}")
-        else:
-            valid_phone = extract_valid_10_digit_phone(buyer_phone)
-            if valid_phone:
-                try:
-                    cursor.execute("""
-                        INSERT INTO saved_customers (customer_name, customer_phone, total_price, notes, status, order_id, created_at, updated_at)
-                        VALUES (?, ?, ?, ?, 'COMPLETED', ?, ?, ?)
-                    """, (buyer_name.strip(), valid_phone, round(final_total, 2), notes.strip(), order_id, now_iso, now_iso))
-                except Exception as e:
-                    print(f"Notice auto-saving customer profile: {e}")
 
         conn.commit()
         conn.close()
@@ -2124,6 +2145,58 @@ def extract_valid_10_digit_phone(phone: str) -> Optional[str]:
     if re.fullmatch(r"\d{10}", raw):
         return raw
     return None
+
+def upsert_user_profile(
+    cursor: Any,
+    phone: str,
+    name: str = "",
+    amount: float = 0.0,
+    order_id: str = "",
+    now_iso: Optional[str] = None
+) -> bool:
+    """Saves or updates a user's profile in user_profiles ONLY if phone is a valid 10-digit number."""
+    valid_phone = extract_valid_10_digit_phone(phone)
+    if not valid_phone:
+        return False
+
+    ts = now_iso or datetime.now().isoformat()
+    clean_name = (name or "").strip()
+    amt = float(amount or 0.0)
+
+    try:
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS user_profiles (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                phone TEXT UNIQUE NOT NULL,
+                name TEXT DEFAULT '',
+                total_spent REAL DEFAULT 0.0,
+                total_orders INTEGER DEFAULT 0,
+                last_order_id TEXT DEFAULT '',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+        """)
+        cursor.execute("SELECT id, name, total_spent, total_orders FROM user_profiles WHERE phone = ?", (valid_phone,))
+        existing = cursor.fetchone()
+        if existing:
+            ex = dict(existing)
+            new_name = clean_name or (ex.get("name") or "")
+            new_spent = round(float(ex.get("total_spent") or 0.0) + amt, 2)
+            new_orders = int(ex.get("total_orders") or 0) + 1
+            cursor.execute("""
+                UPDATE user_profiles
+                SET name = ?, total_spent = ?, total_orders = ?, last_order_id = ?, updated_at = ?
+                WHERE phone = ?
+            """, (new_name, new_spent, new_orders, order_id, ts, valid_phone))
+        else:
+            cursor.execute("""
+                INSERT INTO user_profiles (phone, name, total_spent, total_orders, last_order_id, created_at, updated_at)
+                VALUES (?, ?, ?, 1, ?, ?, ?)
+            """, (valid_phone, clean_name, round(amt, 2), order_id, ts, ts))
+        return True
+    except Exception as e:
+        print(f"Notice upserting user_profile: {e}")
+        return False
 
 def save_customer_profile(name: str, phone: str, total_price: Any = None, notes: str = "") -> Dict[str, Any]:
     """Saves a customer's profile only if a valid 10-digit phone number is provided."""
