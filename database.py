@@ -1522,14 +1522,8 @@ def sell_book(
         today_code = datetime.now().strftime("%Y%m%d")
         tx_ref = generate_unique_transaction_ref(cursor, today_code)
 
-        # Step 3: Update book status
-        cursor.execute("""
-            UPDATE books SET
-                status = 'SOLD OUT',
-                selling_price = ?,
-                updated_at = ?
-            WHERE book_id = ?
-        """, (selling_price, now_iso, book_id))
+        # Step 3: Delete sold copy from books inventory (removes it from both internal and external views)
+        cursor.execute("DELETE FROM books WHERE book_id = ?", (book_id,))
 
         # Step 4: Record sale transaction
         book_genre = (dict(book).get("genre") or dict(book).get("simple_genre") or "").strip()
@@ -1698,13 +1692,8 @@ def sell_books_bulk(
             tx_ref = f"TX-{today_code}-{tx_counter:04d}"
             tx_counter += 1
 
-            cursor.execute("""
-                UPDATE books SET
-                    status = 'SOLD OUT',
-                    selling_price = ?,
-                    updated_at = ?
-                WHERE book_id = ?
-            """, (price_val, now_iso, bid))
+            # Delete sold copy from books inventory (removes it from both internal and external views)
+            cursor.execute("DELETE FROM books WHERE book_id = ?", (bid,))
 
             # Use explicit item genre if passed from cart, or fall back to book database genre/simple_genre
             book_dict = dict(book)
@@ -1840,6 +1829,7 @@ def find_internal_book_for_sale(
                FROM books 
                WHERE lower(trim(title)) = lower(trim(?))
                  AND status = 'Available'
+                 AND (is_external IS NULL OR is_external = 0)
                ORDER BY CASE WHEN rack IS NOT NULL THEN 0 ELSE 1 END,
                         id ASC""",
             (clean_t,)
@@ -1994,28 +1984,18 @@ def sell_photo_scanned_books(
                         f"Rack {b_dict.get('rack')} Col {b_dict.get('column_num')} Pos {b_dict.get('position')}"
                         if b_dict.get("rack") else ""
                     )
-                    # Mark SOLD OUT and REMOVE any physical location so shelf space is freed
-                    cursor.execute("""
-                        UPDATE books SET
-                            status = 'SOLD OUT',
-                            selling_price = ?,
-                            rack = NULL,
-                            column_num = NULL,
-                            position = NULL,
-                            location_english = NULL,
-                            updated_at = ?
-                        WHERE book_id = ?
-                    """, (price_val, now_iso, book_id))
+                    # Delete this particular book copy from books (frees its location and removes it from both internal & external views)
+                    cursor.execute("DELETE FROM books WHERE book_id = ?", (book_id,))
 
-                    # Audit log for removing location and marking sold
+                    # Audit log for deleting sold book from its location
                     cursor.execute("""
                         INSERT INTO audit_log (action, book_id, before_data, after_data, timestamp, user, notes)
                         VALUES (?, ?, ?, ?, ?, ?, ?)
                     """, (
                         "SELL_PHOTO_BOOK_INTERNAL", book_id,
-                        json.dumps({"status": b_dict.get("status"), "rack": b_dict.get("rack"), "column_num": b_dict.get("column_num"), "position": b_dict.get("position"), "location": cleared_location}),
-                        json.dumps({"status": "SOLD OUT", "location": None, "selling_price": price_val, "transaction_ref": tx_ref}),
-                        now_iso, user, f"Photo sell: Book sold and location freed up ({cleared_location})"
+                        json.dumps({"title": b_dict.get("title"), "status": b_dict.get("status"), "rack": b_dict.get("rack"), "column_num": b_dict.get("column_num"), "position": b_dict.get("position"), "location": cleared_location}),
+                        json.dumps({"deleted": True, "selling_price": price_val, "transaction_ref": tx_ref}),
+                        now_iso, user, f"Photo sell: Book sold and deleted from {cleared_location or 'inventory'}"
                     ))
             elif not actual_bid:
                 # Book was not found in internal catalog - don't care, generate ad-hoc identifier
@@ -2971,13 +2951,8 @@ def redo_transaction(order_id: str, user: str = "Staff", notes: str = "") -> Dic
             if not b:
                 continue
 
-            cursor.execute("""
-                UPDATE books SET
-                    status = 'SOLD OUT',
-                    selling_price = ?,
-                    updated_at = ?
-                WHERE book_id = ?
-            """, (price_val, now_iso, bid))
+            # Delete sold copy from books inventory (removes it from both internal and external views)
+            cursor.execute("DELETE FROM books WHERE book_id = ?", (bid,))
 
             sync_csv_update_status(bid, "SOLD OUT")
 

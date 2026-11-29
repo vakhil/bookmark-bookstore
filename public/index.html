@@ -242,7 +242,7 @@
               <span>👤</span> Step 1: Save Customer Phone, Name &amp; Total Price
             </h3>
             <p style="margin: 0.2rem 0 0; font-size: 0.83rem; color: #1e40af;">
-              Save the buyer's phone number, name, and total price charged now. Then tap <b>📸 Add Photo</b> on their entry anytime to scan the books and remove them from the racks.
+              Save the buyer's phone number, name, and total price charged now. Then tap <b>📁 Upload Photo</b> on their entry anytime to scan the books and remove them from the racks.
             </p>
           </div>
         </div>
@@ -283,16 +283,16 @@
         </div>
       </div>
 
-      <!-- PHOTO SCAN STATUS & PREVIEW (SHOWN WHEN ADDING PHOTO FOR A SAVED CUSTOMER) -->
-      <input type="file" id="photoSaleFileInput" accept="image/*" capture="environment" style="display: none;">
+      <!-- PHOTO SCAN STATUS & PREVIEW (SHOWN WHEN UPLOADING PHOTO FOR A SAVED CUSTOMER) -->
+      <input type="file" id="photoSaleFileInput" accept="image/*" style="display: none;">
       <div id="photoSaleSection" class="clean-card" style="display: none; margin-bottom: 1.25rem; background: linear-gradient(180deg, #ffffff 0%, #f0fdf4 100%); border: 2px solid #86efac; border-radius: 16px; padding: 1.15rem; box-shadow: 0 4px 16px rgba(16, 185, 129, 0.1);">
         <div id="activeSavedCustomerBanner" style="display: none; margin-bottom: 0.5rem; padding: 0.65rem 0.9rem; background: #dbeafe; border: 1.5px solid #3b82f6; border-radius: 10px; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem;">
           <div style="font-size: 0.88rem; color: #1e3a8a; font-weight: 700;">
-            👤 Adding Photo for: <span id="activeSavedCustomerLabel" style="font-weight: 900;"></span>
+            👤 Uploading Photo for: <span id="activeSavedCustomerLabel" style="font-weight: 900;"></span>
           </div>
           <div style="display: flex; gap: 0.4rem; align-items: center;">
             <button type="button" class="btn btn-sm btn-primary" onclick="document.getElementById('photoSaleFileInput').click()" style="background: #10b981; border: none; font-size: 0.78rem; font-weight: 700; padding: 0.3rem 0.7rem;">
-              📷 Choose / Retake Photo
+              📁 Upload Photo
             </button>
             <button type="button" id="btnClearActiveSavedCustomer" class="btn btn-sm btn-outline" style="font-size: 0.76rem; padding: 0.25rem 0.55rem; border-color: #3b82f6; color: #1e3a8a;">
               ✕ Clear
@@ -1212,6 +1212,6 @@
 
   </div> <!-- End #appGuardedContent -->
 
-  <script src="/app.js?v=4.7"></script>
+  <script src="/app.js?v=4.8"></script>
 </body>
 </html>

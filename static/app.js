@@ -6326,6 +6326,7 @@ function selectSavedCustomerForPhoto(cust) {
   }
   const fileInput = document.getElementById('photoSaleFileInput');
   if (fileInput) {
+    fileInput.removeAttribute('capture');
     fileInput.click();
   }
 }
@@ -6373,7 +6374,7 @@ function renderSavedCustomers(filterText = '') {
       </div>
       <div style="display: flex; align-items: center; gap: 0.4rem;">
         <button type="button" class="btn btn-sm btn-primary btn-cust-add-photo" style="background: #10b981; border: none; font-weight: 700; padding: 0.35rem 0.75rem; font-size: 0.8rem; cursor: pointer;">
-          📸 ${isPending ? 'Add Photo' : 'Add Another Photo'}
+          📁 ${isPending ? 'Upload Photo' : 'Upload Another Photo'}
         </button>
         <button type="button" class="btn btn-sm btn-outline btn-cust-delete" title="Delete saved customer" style="color: #dc2626; border-color: #fca5a5; padding: 0.3rem 0.55rem; font-size: 0.78rem; cursor: pointer;">
           🗑️
@@ -6496,6 +6497,7 @@ function initPhotoSaleUploader() {
   const btnRetake = document.getElementById('btnRetakePhotoSale');
 
   if (!fileInput) return;
+  fileInput.removeAttribute('capture');
 
   // Dropzone drag-and-drop (if present)
   if (dropzone) {
