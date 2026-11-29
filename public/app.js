@@ -6140,20 +6140,8 @@ function initCart() {
       const notesInput = document.getElementById('cartOrderNotes');
       const orderNotes = notesInput ? notesInput.value.trim() : '';
 
-      // 1. Phone number and Name are both OPTIONAL.
-      // If a phone number is provided, validate that it is a valid format (e.g., 10 digits or with +91)
-      if (buyerPhone) {
-        const cleanedPhone = buyerPhone.replace(/[\s\-\(\)]/g, '');
-        const isIndianPhone = /^(\+91[0-9]{10}|91[6-9][0-9]{9}|0[6-9][0-9]{9}|[6-9][0-9]{9}|[0-9]{10})$/.test(cleanedPhone);
-        if (!isIndianPhone) {
-          alert('Please enter a valid phone number (e.g. 10 digits like 9440901234 or with +91), or leave it blank.');
-          if (buyerPhoneInput) {
-            buyerPhoneInput.focus();
-            buyerPhoneInput.scrollIntoView({ behavior: 'smooth', block: 'center' });
-          }
-          return;
-        }
-      }
+      // 1. Phone number and Name are both OPTIONAL (never block a sale).
+      // Backend automatically saves customer profile only if a valid 10-digit phone number is present.
 
       // 2. Require single Total Price Charged (compulsory for daily sales reports)
       const totalChargedInput = document.getElementById('cartTotalChargedInput');
@@ -6418,8 +6406,18 @@ async function loadSavedCustomers() {
   }
 }
 
+function extractValid10DigitPhone(phone) {
+  let raw = String(phone || '').trim().replace(/[\s\-\(\)]+/g, '');
+  if (!raw) return null;
+  if (raw.startsWith('+91')) raw = raw.slice(3);
+  else if (raw.startsWith('91') && raw.length === 12) raw = raw.slice(2);
+  else if (raw.startsWith('0') && raw.length === 11) raw = raw.slice(1);
+  return /^\d{10}$/.test(raw) ? raw : null;
+}
+
 function initSavedCustomersSection() {
   const btnSave = document.getElementById('btnSaveCustomerProfile');
+  const btnDirectPhoto = document.getElementById('btnDirectPhotoUploadSale');
   const phoneInp = document.getElementById('savedCustPhone');
   const nameInp = document.getElementById('savedCustName');
   const priceInp = document.getElementById('savedCustPrice');
@@ -6434,14 +6432,43 @@ function initSavedCustomersSection() {
     searchInp.addEventListener('input', () => renderSavedCustomers(searchInp.value));
   }
 
+  if (btnDirectPhoto) {
+    btnDirectPhoto.addEventListener('click', () => {
+      window.activeSavedCustomerId = null;
+      const banner = document.getElementById('activeSavedCustomerBanner');
+      if (banner) banner.style.display = 'none';
+
+      const nameVal = nameInp ? nameInp.value.trim() : '';
+      const phoneVal = phoneInp ? phoneInp.value.trim() : '';
+      const priceVal = priceInp ? priceInp.value.trim() : '';
+
+      const cartName = document.getElementById('cartBuyerName');
+      const cartPhone = document.getElementById('cartBuyerPhone');
+      const cartPrice = document.getElementById('cartTotalChargedInput');
+      if (cartName && nameVal) cartName.value = nameVal;
+      if (cartPhone && phoneVal) cartPhone.value = phoneVal;
+      if (cartPrice && priceVal && parseFloat(priceVal) > 0) cartPrice.value = priceVal;
+
+      const photoSection = document.getElementById('photoSaleSection');
+      if (photoSection) photoSection.style.display = 'block';
+
+      const fileInput = document.getElementById('photoSaleFileInput');
+      if (fileInput) {
+        fileInput.removeAttribute('capture');
+        fileInput.click();
+      }
+    });
+  }
+
   if (btnSave) {
     btnSave.addEventListener('click', async () => {
       const name = nameInp ? nameInp.value.trim() : '';
       const phone = phoneInp ? phoneInp.value.trim() : '';
+      const validPhone = extractValid10DigitPhone(phone);
       const rawPrice = priceInp ? parseFloat(priceInp.value.trim()) : NaN;
-      if (!name && !phone) {
-        alert('Please enter a phone number or customer name to save.');
-        if (phoneInp) phoneInp.focus();
+
+      if (!validPhone) {
+        alert('No valid 10-digit phone number entered, so no customer profile was saved. Tap "📁 Upload Photo" directly to sell without saving a customer.');
         return;
       }
       if (isNaN(rawPrice) || rawPrice <= 0) {
@@ -6457,7 +6484,7 @@ function initSavedCustomersSection() {
         const res = await fetch('/api/customers/saved', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ name, phone, total_price })
+          body: JSON.stringify({ name, phone: validPhone, total_price })
         });
         const data = await res.json();
         if (res.ok && data.success) {
@@ -6624,6 +6651,84 @@ function initPhotoSaleUploader() {
       const itemsList = document.getElementById('cartItemsList');
       if (itemsList) {
         itemsList.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+
+      // Automatically complete sale once photo is uploaded & send user to Reports
+      const buyerNameInput = document.getElementById('cartBuyerName');
+      const buyerPhoneInput = document.getElementById('cartBuyerPhone');
+      const notesInput = document.getElementById('cartOrderNotes');
+      const totalChargedInput = document.getElementById('cartTotalChargedInput');
+      const savedCustPriceInput = document.getElementById('savedCustPrice');
+      const savedCustNameInput = document.getElementById('savedCustName');
+      const savedCustPhoneInput = document.getElementById('savedCustPhone');
+
+      const buyerName = (buyerNameInput ? buyerNameInput.value.trim() : '') || (savedCustNameInput ? savedCustNameInput.value.trim() : '');
+      const buyerPhone = (buyerPhoneInput ? buyerPhoneInput.value.trim() : '') || (savedCustPhoneInput ? savedCustPhoneInput.value.trim() : '');
+      const orderNotes = notesInput ? notesInput.value.trim() : '';
+
+      let totalCost = 0;
+      const rawCartPrice = totalChargedInput ? parseFloat(totalChargedInput.value.trim()) : NaN;
+      const rawSavedPrice = savedCustPriceInput ? parseFloat(savedCustPriceInput.value.trim()) : NaN;
+      if (!isNaN(rawCartPrice) && rawCartPrice > 0) {
+        totalCost = Math.round(rawCartPrice * 100) / 100;
+      } else if (!isNaN(rawSavedPrice) && rawSavedPrice > 0) {
+        totalCost = Math.round(rawSavedPrice * 100) / 100;
+      } else {
+        const entered = prompt(`Detected ${books.length} book(s). Enter Total Price Charged (₹) to complete sale and view Reports:`);
+        if (entered !== null && entered.trim() !== '') {
+          const parsed = parseFloat(entered.trim());
+          if (!isNaN(parsed) && parsed > 0) {
+            totalCost = Math.round(parsed * 100) / 100;
+          }
+        }
+      }
+
+      if (totalCost > 0) {
+        if (loadingText) loadingText.textContent = 'Completing sale & updating inventory...';
+        const itemsToSell = storeCart.map(item => ({
+          book_id: String(item.book_id || '').startsWith('EXT-SCAN-') ? '' : item.book_id,
+          title: item.title,
+          author: item.author,
+          found_internally: item.found_internally !== false && !String(item.book_id || '').startsWith('EXT-'),
+          selling_price: 0,
+          genre: (item.genre || item.simple_genre || 'General Non-Fiction').trim(),
+          notes: orderNotes
+        }));
+
+        const sellRes = await fetch('/api/cart/sell-photo-books', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            books: itemsToSell,
+            total_amount: totalCost,
+            buyer_name: buyerName,
+            buyer_phone: buyerPhone,
+            notes: orderNotes,
+            user: 'Staff',
+            saved_customer_id: window.activeSavedCustomerId || null
+          })
+        });
+        const sellData = await sellRes.json();
+        if (sellRes.ok && sellData.success) {
+          clearSearchCache();
+          clearStoreCart();
+          if (typeof clearActiveSavedCustomer === 'function') clearActiveSavedCustomer();
+          if (typeof loadSavedCustomers === 'function') loadSavedCustomers();
+          if (buyerNameInput) buyerNameInput.value = '';
+          if (buyerPhoneInput) buyerPhoneInput.value = '';
+          if (notesInput) notesInput.value = '';
+          if (totalChargedInput) totalChargedInput.value = '';
+          if (savedCustNameInput) savedCustNameInput.value = '';
+          if (savedCustPhoneInput) savedCustPhoneInput.value = '';
+          if (savedCustPriceInput) savedCustPriceInput.value = '';
+          if (previewContainer) previewContainer.style.display = 'none';
+          fetchStats();
+          if (typeof loadGenreBooks === 'function') loadGenreBooks();
+          renderDigitalReceipt(sellData);
+          switchMainTab('tabTransactions');
+        } else {
+          alert('Could not complete photo sale: ' + (sellData.error || 'Server error'));
+        }
       }
     } catch (err) {
       console.error('Photo scan error:', err);

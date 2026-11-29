@@ -239,10 +239,10 @@
         <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.65rem; margin-bottom: 0.85rem; border-bottom: 1px solid #dbeafe; padding-bottom: 0.65rem;">
           <div>
             <h3 style="margin: 0; font-size: 1.15rem; font-weight: 800; color: #1e3a8a; display: flex; align-items: center; gap: 0.45rem;">
-              <span>👤</span> Step 1: Save Customer Phone, Name &amp; Total Price
+              <span>👤</span> Step 1: Customer Details (Optional) &amp; Total Price
             </h3>
             <p style="margin: 0.2rem 0 0; font-size: 0.83rem; color: #1e40af;">
-              Save the buyer's phone number, name, and total price charged now. Then tap <b>📁 Upload Photo</b> on their entry anytime to scan the books and remove them from the racks.
+              Phone number and name are optional (profile is saved only if a valid 10-digit number is entered). Upload a photo anytime to scan books, sell them, and go to Reports.
             </p>
           </div>
         </div>
@@ -250,11 +250,11 @@
         <!-- Quick Save Customer Form -->
         <div style="display: flex; gap: 0.65rem; flex-wrap: wrap; align-items: flex-end; margin-bottom: 1rem;">
           <div style="flex: 1; min-width: 150px;">
-            <label for="savedCustPhone" style="display: block; font-size: 0.78rem; font-weight: 700; color: #1e3a8a; margin-bottom: 0.25rem;">Phone Number</label>
+            <label for="savedCustPhone" style="display: block; font-size: 0.78rem; font-weight: 700; color: #1e3a8a; margin-bottom: 0.25rem;">Phone Number (Optional)</label>
             <input type="tel" id="savedCustPhone" class="form-control" placeholder="e.g. 9876543210" style="width: 100%; border-radius: 8px; border: 1px solid #93c5fd; padding: 0.52rem 0.75rem; font-size: 0.92rem;">
           </div>
           <div style="flex: 1; min-width: 150px;">
-            <label for="savedCustName" style="display: block; font-size: 0.78rem; font-weight: 700; color: #1e3a8a; margin-bottom: 0.25rem;">Customer Name</label>
+            <label for="savedCustName" style="display: block; font-size: 0.78rem; font-weight: 700; color: #1e3a8a; margin-bottom: 0.25rem;">Customer Name (Optional)</label>
             <input type="text" id="savedCustName" class="form-control" placeholder="e.g. Rahul Sharma" style="width: 100%; border-radius: 8px; border: 1px solid #93c5fd; padding: 0.52rem 0.75rem; font-size: 0.92rem;">
           </div>
           <div style="flex: 0.85; min-width: 150px;">
@@ -266,6 +266,9 @@
           </div>
           <button type="button" id="btnSaveCustomerProfile" class="btn btn-primary" style="background: #2563eb; border: none; padding: 0.55rem 1.2rem; font-weight: 800; border-radius: 8px; height: 40px; cursor: pointer;">
             💾 Save Customer
+          </button>
+          <button type="button" id="btnDirectPhotoUploadSale" class="btn btn-primary" style="background: #10b981; border: none; padding: 0.55rem 1.2rem; font-weight: 800; border-radius: 8px; height: 40px; cursor: pointer;">
+            📁 Upload Photo
           </button>
         </div>
 
@@ -720,17 +723,7 @@
           <span class="id-tag">ID Auto-Generated</span>
         </div>
 
-        <!-- 2 Clear & Powerful Options -->
-        <div class="add-mode-nav" id="addModeSwitcher">
-          <button type="button" class="add-mode-btn active" data-add-mode="stackAdd">
-            <span>📚</span> Add Stacks of Books
-          </button>
-          <button type="button" class="add-mode-btn" data-add-mode="manualAdd">
-            <span>✍️</span> Add Books Manually
-          </button>
-        </div>
-
-        <!-- ==================== OPTION 1: ADD STACKS OF BOOKS ==================== -->
+        <!-- ==================== ADD STACKS OF BOOKS ==================== -->
         <div id="sectionStackAdd" class="add-mode-content">
           <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 1.5rem; margin-bottom: 1rem;">
             <div style="text-align: center; max-width: 600px; margin: 0 auto 1.25rem;">
@@ -745,14 +738,10 @@
                 <button type="button" class="btn btn-primary" id="btnMultiBookCamera" style="font-size: 1rem; padding: 0.8rem 1.5rem; display: inline-flex; align-items: center; gap: 0.5rem; cursor: pointer; border-radius: 8px; font-weight: 600;">
                   <span>📸</span> Take Photo of Stack
                 </button>
-                <button type="button" class="btn btn-outline" id="btnMultiBookFile" style="font-size: 1rem; padding: 0.8rem 1.5rem; display: inline-flex; align-items: center; gap: 0.5rem; cursor: pointer; border-radius: 8px; font-weight: 600;">
-                  <span>📁</span> Upload Photos (Multiple)
-                </button>
               </div>
 
-              <!-- Dedicated File & Camera Inputs for Stacks (with multiple support) -->
+              <!-- Dedicated Camera Input for Stacks -->
               <input type="file" id="multiBookCameraInput" accept="image/*" capture="environment" class="hidden-file-input">
-              <input type="file" id="multiBookFileInput" accept="image/*" multiple class="hidden-file-input">
 
               <!-- Recognition Engine: Google Gemini Vision AI -->
               <input type="hidden" name="stackOcrEngine" value="gemini">
@@ -832,101 +821,6 @@
             <button class="btn btn-success btn-block" id="btnSaveBatchB" disabled style="font-size:1.05rem; padding:0.85rem; margin-top:1rem;">
               💾 Save All (<span id="multiCandidateCount">0</span>) Books to Inventory
             </button>
-          </div>
-        </div>
-
-        <!-- ==================== OPTION 2: ADD BOOK MANUALLY ==================== -->
-        <div id="sectionManualAdd" class="add-mode-content" style="display: none;">
-          <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 1.25rem; margin-bottom: 1rem;">
-            <p style="margin: 0 0 1rem; color: #475569; font-size: 0.9rem;">
-              Type the book's details below and tap <b>Save Book</b>. It will be added immediately to your inventory.
-            </p>
-
-            <form id="formManualBook" class="simple-form">
-              <div class="form-field">
-                <label style="font-weight: 700; color: #1e293b;">Book Title *</label>
-                <input type="text" id="manualTitle" required placeholder="Type book's name (e.g. Sapiens, The Alchemist)..." style="font-size: 1rem; padding: 0.7rem;">
-              </div>
-
-              <div class="form-field">
-                <label style="font-weight: 700; color: #1e293b;">Author / Editor *</label>
-                <input type="text" id="manualAuthor" required placeholder="Type author's name..." style="font-size: 1rem; padding: 0.7rem;">
-              </div>
-
-              <div class="form-row">
-                <div class="form-field half">
-                  <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
-                    <label style="font-weight: 700; color: #1e293b; margin:0;">Genre</label>
-                    <button type="button" id="btnManualAutoGenre" style="font-size:0.75rem; color:#4f46e5; background:none; border:none; cursor:pointer; font-weight:600; padding:0;">✨ Auto-Suggest Genre</button>
-                  </div>
-                  <input type="text" id="manualGenre" placeholder="e.g. Fiction, History, Philosophy" list="commonGenresList">
-                  <datalist id="commonGenresList">
-                    <option value="Fiction">
-                    <option value="Philosophy">
-                    <option value="Self-Help">
-                    <option value="History">
-                    <option value="Biography">
-                    <option value="Business & Economics">
-                    <option value="Politics">
-                    <option value="Law">
-                    <option value="Psychology">
-                    <option value="Science & Technology">
-                    <option value="Religion & Spirituality">
-                    <option value="Health & Wellness">
-                    <option value="Music">
-                    <option value="Art & Culture">
-                    <option value="Children & Young Adult">
-                    <option value="Travel & Adventure">
-                    <option value="Cookery & Food">
-                    <option value="Education & Reference">
-                    <option value="Humor & Lifestyle">
-                    <option value="General Non-Fiction">
-                  </datalist>
-                </div>
-                <div class="form-field half">
-                  <label style="font-weight: 700; color: #1e293b;">Language</label>
-                  <select id="manualLanguage" class="form-control" style="font-size: 0.95rem; height: 42px; background: #ffffff;">
-                    <option value="English" selected>English</option>
-                    <option value="Telugu">Telugu</option>
-                    <option value="Urdu">Urdu</option>
-                    <option value="Hindi">Hindi</option>
-                  </select>
-                </div>
-              </div>
-
-              <!-- Shelf Location -->
-              <div class="shelf-box" style="margin-top: 1rem;">
-                <div class="shelf-box-title">📍 Shelf Location (Optional — numbers only, e.g. 3, 2, 5)</div>
-                <div class="form-row">
-                  <div class="form-field third">
-                    <label>Rack (Number)</label>
-                    <input type="number" step="1" id="manualRack" placeholder="e.g. 3 or -1">
-                  </div>
-                  <div class="form-field third">
-                    <label>Column (Number)</label>
-                    <input type="number" min="1" step="1" id="manualColumn" placeholder="e.g. 2">
-                  </div>
-                  <div class="form-field third">
-                    <label>Book from Top (Number)</label>
-                    <input type="number" min="1" step="1" id="manualPosition" placeholder="e.g. 5">
-                  </div>
-                </div>
-                <div class="english-loc-preview" id="manualLocationPreview">
-                  Location: <span class="highlight">Unassigned</span>
-                </div>
-              </div>
-
-              <div class="form-field">
-                <label>Physical Notes (Optional)</label>
-                <input type="text" id="manualNotes" placeholder="e.g. Hardcover, blue spine">
-              </div>
-
-              <div id="manualDupAlert" class="alert-box" style="display: none;"></div>
-
-              <button type="submit" class="btn btn-success btn-block" id="btnSaveManualBook" style="font-size: 1.05rem; padding: 0.85rem; margin-top: 1rem;">
-                💾 Save Book to Inventory
-              </button>
-            </form>
           </div>
         </div>
       </div>
@@ -1212,6 +1106,6 @@
 
   </div> <!-- End #appGuardedContent -->
 
-  <script src="/app.js?v=4.8"></script>
+  <script src="/app.js?v=4.9"></script>
 </body>
 </html>

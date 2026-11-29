@@ -2061,7 +2061,8 @@ def sell_photo_scanned_books(
             now_iso, notes.strip(), user
         ))
 
-        # Mark saved customer record as COMPLETED if this sale came from a saved customer
+        # Mark saved customer record as COMPLETED if this sale came from a saved customer,
+        # otherwise save profile only if a valid 10-digit phone number was provided.
         if saved_customer_id is not None:
             try:
                 cursor.execute("""
@@ -2071,6 +2072,16 @@ def sell_photo_scanned_books(
                 """, (order_id, now_iso, int(saved_customer_id)))
             except Exception as e:
                 print(f"Notice updating saved_customer {saved_customer_id}: {e}")
+        else:
+            valid_phone = extract_valid_10_digit_phone(buyer_phone)
+            if valid_phone:
+                try:
+                    cursor.execute("""
+                        INSERT INTO saved_customers (customer_name, customer_phone, total_price, notes, status, order_id, created_at, updated_at)
+                        VALUES (?, ?, ?, ?, 'COMPLETED', ?, ?, ?)
+                    """, (buyer_name.strip(), valid_phone, round(final_total, 2), notes.strip(), order_id, now_iso, now_iso))
+                except Exception as e:
+                    print(f"Notice auto-saving customer profile: {e}")
 
         conn.commit()
         conn.close()
@@ -2099,13 +2110,33 @@ def sell_photo_scanned_books(
         "message": f"Successfully sold {len(successful_sales)} books. Total: ₹{final_total:,.2f}"
     }
 
+def extract_valid_10_digit_phone(phone: str) -> Optional[str]:
+    """Returns normalized 10-digit phone number if valid, otherwise None."""
+    raw = re.sub(r"[\s\-\(\)]+", "", (phone or "").strip())
+    if not raw:
+        return None
+    if raw.startswith("+91"):
+        raw = raw[3:]
+    elif raw.startswith("91") and len(raw) == 12:
+        raw = raw[2:]
+    elif raw.startswith("0") and len(raw) == 11:
+        raw = raw[1:]
+    if re.fullmatch(r"\d{10}", raw):
+        return raw
+    return None
+
 def save_customer_profile(name: str, phone: str, total_price: Any = None, notes: str = "") -> Dict[str, Any]:
-    """Saves a customer's name, phone number, and total price charged for deferred photo-sell processing."""
+    """Saves a customer's profile only if a valid 10-digit phone number is provided."""
     clean_name = (name or "").strip()
-    clean_phone = (phone or "").strip()
+    valid_phone = extract_valid_10_digit_phone(phone)
     clean_notes = (notes or "").strip()
-    if not clean_name and not clean_phone:
-        return {"error": "Please enter at least a customer name or phone number."}
+
+    if not valid_phone:
+        return {
+            "success": True,
+            "saved": False,
+            "message": "No valid 10-digit phone number provided; customer profile not saved."
+        }
 
     try:
         price_val = round(float(total_price), 2) if total_price is not None and str(total_price).strip() != "" else 0.0
@@ -2122,14 +2153,14 @@ def save_customer_profile(name: str, phone: str, total_price: Any = None, notes:
         cursor.execute("""
             INSERT INTO saved_customers (customer_name, customer_phone, total_price, notes, status, order_id, created_at, updated_at)
             VALUES (?, ?, ?, ?, 'PENDING', '', ?, ?)
-        """, (clean_name, clean_phone, price_val, clean_notes, now_iso, now_iso))
+        """, (clean_name, valid_phone, price_val, clean_notes, now_iso, now_iso))
         new_id = cursor.lastrowid
         conn.commit()
         cursor.execute("SELECT * FROM saved_customers WHERE id = ?", (new_id,))
         row = cursor.fetchone()
         conn.close()
 
-    return {"success": True, "customer": dict(row) if row else {"id": new_id, "customer_name": clean_name, "customer_phone": clean_phone, "total_price": price_val, "status": "PENDING"}}
+    return {"success": True, "saved": True, "customer": dict(row) if row else {"id": new_id, "customer_name": clean_name, "customer_phone": valid_phone, "total_price": price_val, "status": "PENDING"}}
 
 def get_saved_customers(status: Optional[str] = None, query: str = "", limit: int = 100) -> List[Dict[str, Any]]:
     """Lists saved customers (PENDING first, then recent COMPLETED)."""
