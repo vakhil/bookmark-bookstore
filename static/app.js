@@ -42,6 +42,8 @@ document.addEventListener('DOMContentLoaded', () => {
     restorePendingChangesFromBrowser();
   }
   fetchStats();
+  // Silently pre-warm search index on serverless container before user types
+  fetch('/api/search?q=a&limit=1').catch(() => {});
   if ('requestIdleCallback' in window) {
     requestIdleCallback(() => {
       fetchUnassigned();

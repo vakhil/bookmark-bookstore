@@ -23,10 +23,10 @@ import ocr_engine
 import advisor_engine
 from datetime import datetime
 
-# Prime and verify database on serverless cold-boot
+# Prime search engine cache on serverless cold-boot (skip blocking schema checks when Turso is already configured)
 try:
-    database.ensure_database_ready()
-    # Pre-warm search engine cache into RAM for instant searches
+    if not (os.environ.get("TURSO_DATABASE_URL", "").strip() and os.environ.get("TURSO_AUTH_TOKEN", "").strip()):
+        database.ensure_database_ready()
     search_engine.get_all_books_cached()
 except Exception as e:
     print(f"Serverless DB init notice: {e}")
