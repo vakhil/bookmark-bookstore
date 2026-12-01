@@ -181,6 +181,10 @@ def _app_dispatch(environ, start_response):
             suggested = ocr_engine.predict_genre_with_llm(title, author)
             return json_response(start_response, {"title": title, "author": author, "genre": suggested})
 
+        elif path == "/api/sync/pending-books":
+            res = database.get_pending_sync_books()
+            return json_response(start_response, res)
+
         elif path == "/api/config/google-key":
             key = ocr_engine.get_google_api_key()
             # Security: Never expose raw API key to the client
@@ -595,6 +599,12 @@ def _app_dispatch(environ, start_response):
                 return json_response(start_response, res, status=400)
             else:
                 return json_response(start_response, res)
+
+        elif path == "/api/sync/restore-pending":
+            upserts = body.get("upserts", [])
+            deletes = body.get("deletes", [])
+            res = database.restore_pending_books(upserts=upserts, deletes=deletes)
+            return json_response(start_response, res)
 
         elif path == "/api/sync/trigger":
             res = sheets_sync.process_outbox_queue()

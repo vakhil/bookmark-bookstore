@@ -246,6 +246,11 @@ class BookstoreAPIHandler(SimpleHTTPRequestHandler):
             self.wfile.write(xlsx_bytes)
             return
 
+        elif path == "/api/sync/pending-books":
+            res = database.get_pending_sync_books()
+            self._send_json(res)
+            return
+
         # Serve static assets or index.html for single-page app
         if path == "/" or not os.path.exists(os.path.join(STATIC_DIR, path.lstrip("/"))):
             self.path = "/index.html"
@@ -673,6 +678,13 @@ class BookstoreAPIHandler(SimpleHTTPRequestHandler):
                 self._send_json(res, 400)
             else:
                 self._send_json({"success": True, "book": res})
+            return
+
+        elif path == "/api/sync/restore-pending":
+            upserts = body.get("upserts", [])
+            deletes = body.get("deletes", [])
+            res = database.restore_pending_books(upserts=upserts, deletes=deletes)
+            self._send_json(res)
             return
 
         # 8. Trigger Google Sheets Sync Outbox Flush (Req 1.8)

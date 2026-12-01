@@ -37,7 +37,10 @@ document.addEventListener('DOMContentLoaded', () => {
   safeInit('initEditSalePaymentModal', initEditSalePaymentModal);
   safeInit('initLiveCamera', initLiveCamera);
 
-  // Initial load - fetch core stats first, defer secondary heavy tables until idle
+  // Initial load - restore any locally-remembered book changes first, then fetch core stats
+  if (typeof restorePendingChangesFromBrowser === 'function') {
+    restorePendingChangesFromBrowser();
+  }
   fetchStats();
   if ('requestIdleCallback' in window) {
     requestIdleCallback(() => {
@@ -3867,6 +3870,9 @@ function initBatchB() {
       });
       const data = await res.json();
       if (data.success) {
+        if (Array.isArray(data.books)) {
+          rememberAndSyncBookChanges(data.books, []);
+        }
         alert(`🎉 Successfully confirmed and saved ${data.count} books from all stacks to inventory!`);
         batchCandidatesB = [];
         stackCountB = 0;
@@ -5495,6 +5501,9 @@ function initUnassigned() {
         });
         const data = await res.json();
         if (data.success) {
+          if (Array.isArray(data.books)) {
+            rememberAndSyncBookChanges(data.books, []);
+          }
           alert(`🎉 Successfully assigned locations for ${data.updated_count} books!`);
           selectedUnassignedBookIds.clear();
           fetchUnassigned();
@@ -5537,6 +5546,9 @@ function initUnassigned() {
       });
       const data = await res.json();
       if (data.success) {
+        if (Array.isArray(data.books)) {
+          rememberAndSyncBookChanges(data.books, []);
+        }
         alert(`🎉 Updated locations for ${data.updated_count} books!`);
         modal.style.display = 'none';
         formBulkAssign.reset();
@@ -5692,6 +5704,9 @@ async function assignSingleInline(bid) {
     });
     const data = await res.json();
     if (data.success) {
+      if (data.book) {
+        rememberAndSyncBookChanges([data.book], []);
+      }
       alert(`Location assigned: ${data.book.location_english}`);
       fetchUnassigned();
       fetchStats();
@@ -6404,6 +6419,80 @@ async function loadSavedCustomers() {
   }
 }
 
+const PENDING_SYNC_STORAGE_KEY = 'bm_pending_turso_sync';
+const EXTERNAL_PORTAL_SYNC_URL = 'https://external-book-search.vercel.app/api/sync/import-books';
+
+function getStoredPendingSync() {
+  try {
+    const raw = localStorage.getItem(PENDING_SYNC_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      return {
+        upserts: parsed.upserts && typeof parsed.upserts === 'object' ? parsed.upserts : {},
+        deletes: Array.isArray(parsed.deletes) ? parsed.deletes : []
+      };
+    }
+  } catch (e) {}
+  return { upserts: {}, deletes: [] };
+}
+
+function rememberAndSyncBookChanges(upserts = [], deletes = []) {
+  try {
+    const store = getStoredPendingSync();
+    const delSet = new Set(store.deletes || []);
+    (upserts || []).forEach(b => {
+      if (b && b.book_id) {
+        store.upserts[b.book_id] = b;
+        delSet.delete(b.book_id);
+      }
+    });
+    (deletes || []).forEach(bid => {
+      if (bid) {
+        delete store.upserts[bid];
+        delSet.add(bid);
+      }
+    });
+    store.deletes = Array.from(delSet);
+    localStorage.setItem(PENDING_SYNC_STORAGE_KEY, JSON.stringify(store));
+  } catch (e) {
+    console.warn('Could not persist pending book changes locally:', e);
+  }
+
+  // Also push to external portal immediately (best-effort)
+  if ((upserts && upserts.length > 0) || (deletes && deletes.length > 0)) {
+    fetch(EXTERNAL_PORTAL_SYNC_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ upserts: upserts || [], deletes: deletes || [] })
+    }).catch(() => {});
+  }
+}
+
+async function restorePendingChangesFromBrowser() {
+  const store = getStoredPendingSync();
+  const upserts = Object.values(store.upserts || {});
+  const deletes = store.deletes || [];
+  if (upserts.length === 0 && deletes.length === 0) return;
+
+  try {
+    await fetch('/api/sync/restore-pending', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ upserts, deletes })
+    });
+    fetchStats();
+    fetchUnassigned();
+  } catch (e) {}
+
+  try {
+    await fetch(EXTERNAL_PORTAL_SYNC_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ upserts, deletes })
+    });
+  } catch (e) {}
+}
+
 function extractValid10DigitPhone(phone) {
   let raw = String(phone || '').trim().replace(/[\s\-\(\)]+/g, '');
   if (!raw) return null;
@@ -6708,6 +6797,10 @@ function initPhotoSaleUploader() {
         });
         const sellData = await sellRes.json();
         if (sellRes.ok && sellData.success) {
+          const soldInternalIds = (sellData.sold_books || []).filter(b => b.found_internally && b.book_id).map(b => b.book_id);
+          if (soldInternalIds.length > 0) {
+            rememberAndSyncBookChanges([], soldInternalIds);
+          }
           clearSearchCache();
           clearStoreCart();
           if (typeof clearActiveSavedCustomer === 'function') clearActiveSavedCustomer();
