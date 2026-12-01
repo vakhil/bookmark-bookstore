@@ -99,7 +99,7 @@ def _app_dispatch(environ, start_response):
         if path == "/api/stats":
             stats = database.get_inventory_stats()
             sync_info = {"active": False, "mode": "local_database", "pending_changes": 0}
-            return json_response(start_response, {"stats": stats, "sync": sync_info}, cache_control="public, max-age=5, s-maxage=10, stale-while-revalidate=20")
+            return json_response(start_response, {"stats": stats, "sync": sync_info})
 
         elif path == "/api/search":
             q = query_params.get("q", [""])[0]
@@ -107,7 +107,7 @@ def _app_dispatch(environ, start_response):
             include_sold = query_params.get("include_sold", ["false"])[0].lower() in ("true", "1")
             limit = int(query_params.get("limit", [80])[0])
             results = search_engine.search_books(q, search_type=stype, include_sold=include_sold, limit=limit)
-            return json_response(start_response, results, cache_control="public, max-age=300, s-maxage=3600, stale-while-revalidate=86400")
+            return json_response(start_response, results)
 
         elif path == "/api/unassigned":
             q = query_params.get("q", [""])[0]
@@ -119,12 +119,12 @@ def _app_dispatch(environ, start_response):
         elif path == "/api/sales":
             limit = int(query_params.get("limit", [100])[0])
             sales = database.get_recent_sales(limit=limit)
-            return json_response(start_response, {"sales": sales}, cache_control="public, max-age=5, s-maxage=10, stale-while-revalidate=20")
+            return json_response(start_response, {"sales": sales})
 
         elif path in ("/api/transactions", "/api/transactions/list"):
             limit = int(query_params.get("limit", [100])[0])
             txs = database.get_transactions(limit=limit)
-            return json_response(start_response, {"transactions": txs}, cache_control="public, max-age=5, s-maxage=10, stale-while-revalidate=20")
+            return json_response(start_response, {"transactions": txs})
 
         elif path == "/api/audit":
             bid = query_params.get("book_id", [None])[0]
@@ -143,7 +143,7 @@ def _app_dispatch(environ, start_response):
 
         elif path == "/api/genres":
             dist = database.get_genre_distribution()
-            return json_response(start_response, {"genres": dist}, cache_control="public, max-age=60, s-maxage=120, stale-while-revalidate=300")
+            return json_response(start_response, {"genres": dist})
 
         elif path == "/api/locations/random-empty":
             count = 1
@@ -160,7 +160,7 @@ def _app_dispatch(environ, start_response):
             limit = int(query_params.get("limit", [500])[0])
             raw_books = database.get_books_by_genre(genre, available_only=avail_only, limit=limit)
             grouped = search_engine.group_physical_copies(raw_books)
-            return json_response(start_response, {"genre": genre, "total_books": len(grouped), "books": grouped}, cache_control="public, max-age=30, s-maxage=60, stale-while-revalidate=120")
+            return json_response(start_response, {"genre": genre, "total_books": len(grouped), "books": grouped})
 
         elif path == "/api/books/cover":
             title = query_params.get("title", [""])[0]
