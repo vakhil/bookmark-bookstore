@@ -251,6 +251,11 @@ class BookstoreAPIHandler(SimpleHTTPRequestHandler):
             self._send_json(res)
             return
 
+        elif path == "/api/search/index":
+            items = search_engine.get_compact_search_index()
+            self._send_json({"items": items, "count": len(items)})
+            return
+
         # Serve static assets or index.html for single-page app
         if path == "/" or not os.path.exists(os.path.join(STATIC_DIR, path.lstrip("/"))):
             self.path = "/index.html"

@@ -983,3 +983,29 @@ def ask_recommendations(question: str, top_n: int = 30) -> Dict[str, Any]:
         "books": grouped_books,
         "total_matches": len(grouped_books)
     }
+
+def get_compact_search_index() -> List[List[Any]]:
+    """Returns a compact grouped index [[title, author, genre, [[book_id, rack, col, pos, loc_en, status], ...]], ...] for instant client-side search."""
+    books = get_all_books_cached()
+    avail_books = [b for b in books if (b.get("status") or "").strip().upper() != "SOLD OUT"]
+    grouped = group_physical_copies(avail_books)
+    compact = []
+    for g in grouped:
+        copies_compact = [
+            [
+                c.get("book_id") or "",
+                c.get("rack"),
+                c.get("column_num"),
+                c.get("position"),
+                c.get("location_english") or "",
+                c.get("status") or "Available"
+            ]
+            for c in (g.get("copies") or [])
+        ]
+        compact.append([
+            g.get("title") or "",
+            g.get("author") or "",
+            g.get("simple_genre") or g.get("genre") or "",
+            copies_compact
+        ])
+    return compact
