@@ -23,9 +23,11 @@ import ocr_engine
 import advisor_engine
 from datetime import datetime
 
-# Prime search engine cache on serverless cold-boot (skip blocking schema checks when Turso is already configured)
+# Prime search engine cache on serverless cold-boot (skip blocking schema checks when Neon/Turso is configured)
 try:
-    if not (os.environ.get("TURSO_DATABASE_URL", "").strip() and os.environ.get("TURSO_AUTH_TOKEN", "").strip()):
+    has_pg = bool((os.environ.get("DATABASE_URL") or os.environ.get("POSTGRES_URL") or "").strip())
+    has_turso = bool(os.environ.get("TURSO_DATABASE_URL", "").strip() and os.environ.get("TURSO_AUTH_TOKEN", "").strip())
+    if not (has_pg or has_turso):
         database.ensure_database_ready()
     search_engine.get_all_books_cached()
 except Exception as e:
