@@ -3978,27 +3978,95 @@ function initRackVideoAdd() {
           canvas.height = Math.round((video.videoHeight || 720) * scale);
           const ctx = canvas.getContext('2d');
           const frames = [];
+          const timestamps = [];
 
           for (let i = 0; i < targetCount; i++) {
             const t = targetCount === 1 ? 0 : (duration * 0.04) + ((duration * 0.92) * i / (targetCount - 1));
+            const clampedT = Math.min(duration, Math.max(0, t));
             await new Promise((res) => {
               video.onseeked = () => res();
-              video.currentTime = Math.min(duration, Math.max(0, t));
+              video.currentTime = clampedT;
             });
             ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
             frames.push(canvas.toDataURL('image/jpeg', quality));
+            timestamps.push(clampedT);
             if (statusEl) {
               statusEl.textContent = `Extracting video frames (${i + 1}/${targetCount})...`;
             }
           }
           URL.revokeObjectURL(url);
-          resolve(frames);
+          resolve({ frames, timestamps, duration });
         } catch (err) {
           URL.revokeObjectURL(url);
           reject(err);
         }
       };
     });
+  }
+
+  async function extractAudioBuffer(file) {
+    try {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return null;
+      const arr = await file.arrayBuffer();
+      const ctx = new AudioCtx();
+      try {
+        return await ctx.decodeAudioData(arr);
+      } finally {
+        if (typeof ctx.close === 'function') ctx.close().catch(() => {});
+      }
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function sliceAudioWavBase64(audioBuffer, startSec, endSec, targetRate = 16000) {
+    if (!audioBuffer) return null;
+    const srcRate = audioBuffer.sampleRate;
+    const sIdx = Math.max(0, Math.floor(startSec * srcRate));
+    const eIdx = Math.min(audioBuffer.length, Math.ceil(endSec * srcRate));
+    if (eIdx <= sIdx) return null;
+
+    const numChannels = audioBuffer.numberOfChannels || 1;
+    const ratio = srcRate / targetRate;
+    const outLen = Math.max(1, Math.floor((eIdx - sIdx) / ratio));
+    const wavBytes = 44 + outLen * 2;
+    const buf = new ArrayBuffer(wavBytes);
+    const view = new DataView(buf);
+
+    const writeStr = (off, s) => {
+      for (let i = 0; i < s.length; i++) view.setUint8(off + i, s.charCodeAt(i));
+    };
+    writeStr(0, 'RIFF');
+    view.setUint32(4, 36 + outLen * 2, true);
+    writeStr(8, 'WAVE');
+    writeStr(12, 'fmt ');
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true);
+    view.setUint16(22, 1, true);
+    view.setUint32(24, targetRate, true);
+    view.setUint32(28, targetRate * 2, true);
+    view.setUint16(32, 2, true);
+    view.setUint16(34, 16, true);
+    writeStr(36, 'data');
+    view.setUint32(40, outLen * 2, true);
+
+    const chans = [];
+    for (let c = 0; c < numChannels; c++) chans.push(audioBuffer.getChannelData(c));
+    for (let i = 0; i < outLen; i++) {
+      const srcPos = sIdx + Math.min(eIdx - sIdx - 1, Math.floor(i * ratio));
+      let sample = 0;
+      for (let c = 0; c < numChannels; c++) sample += chans[c][srcPos];
+      sample = Math.max(-1, Math.min(1, sample / numChannels));
+      view.setInt16(44 + i * 2, sample < 0 ? sample * 0x8000 : sample * 0x7fff, true);
+    }
+
+    const bytes = new Uint8Array(buf);
+    let bin = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) {
+      bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    }
+    return btoa(bin);
   }
 
   btnUpload.addEventListener('click', () => {
@@ -4014,15 +4082,23 @@ function initRackVideoAdd() {
     rackColumns = [];
     renderRackVideoColumns();
     btnUpload.disabled = true;
-    if (statusEl) statusEl.textContent = 'Reading video & extracting frames...';
+    if (statusEl) statusEl.textContent = 'Reading video, audio & extracting frames...';
 
     try {
-      const allFrames = await extractVideoFrames(file);
+      const [{ frames: allFrames, timestamps, duration }, audioBuffer] = await Promise.all([
+        extractVideoFrames(file),
+        extractAudioBuffer(file)
+      ]);
       const chunkSize = 3;
       const step = 2; // 1-frame overlap so no column falls on a chunk boundary
       const chunks = [];
       for (let i = 0; i < allFrames.length; i += step) {
-        chunks.push(allFrames.slice(i, i + chunkSize));
+        const end = Math.min(allFrames.length, i + chunkSize);
+        chunks.push({
+          frames: allFrames.slice(i, end),
+          startSec: Math.max(0, (timestamps[i] || 0) - 0.5),
+          endSec: Math.min(duration || 60, (timestamps[end - 1] || 0) + 0.5)
+        });
         if (i + chunkSize >= allFrames.length) break;
       }
 
@@ -4040,14 +4116,16 @@ function initRackVideoAdd() {
           statusEl.textContent = `${readySummary}Reading from Column ${currentColHint} (segment ${cIdx + 1}/${chunks.length})...`;
         }
 
+        const audioClip = sliceAudioWavBase64(audioBuffer, chunks[cIdx].startSec, chunks[cIdx].endSec);
         const res = await fetch('/api/books/scan-rack-video', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            frames: chunks[cIdx],
+            frames: chunks[cIdx].frames,
             rack_number: rackNum,
             column_hint: currentColHint,
-            known_titles: state.knownTitles
+            known_titles: state.knownTitles,
+            audio_clip: audioClip
           })
         });
         const data = await res.json();
@@ -4055,7 +4133,7 @@ function initRackVideoAdd() {
           throw new Error(data.error || `Failed on segment ${cIdx + 1}`);
         }
 
-        _appendScannedColumns(Array.isArray(data.books) ? data.books : [], rackNum, state);
+        _appendScannedColumns(Array.isArray(data.books) ? data.books : [], rackNum, state, Boolean(audioClip));
       }
 
       if (statusEl) {
@@ -4096,7 +4174,7 @@ function initRackVideoAdd() {
     return false;
   }
 
-  function _appendScannedColumns(rawBooks, rackNum, state) {
+  function _appendScannedColumns(rawBooks, rackNum, state, useSpokenColumns = false) {
     // Only deduplicate against titles from PREVIOUS chunks/photos so 2 distinct books
     // (even identical copies or similar titles) in the same scan stay separate.
     const prevNorms = state.knownNorms.slice();
@@ -4114,26 +4192,44 @@ function initRackVideoAdd() {
     for (const rc of sortedRawCols) {
       const grpBooks = colGroupsMap.get(rc) || [];
       if (grpBooks.length === 0) continue;
-      const assignedCol = state.nextColNum;
-      state.nextColNum += 1;
+      const assignedCol = (useSpokenColumns && rc >= 1) ? rc : state.nextColNum;
+      state.nextColNum = Math.max(state.nextColNum + (useSpokenColumns ? 0 : 1), assignedCol + 1);
+
+      const existingCol = useSpokenColumns ? rackColumns.find(c => c.colNum === assignedCol) : null;
+      const startPos = existingCol ? existingCol.books.length : 0;
 
       const normalizedBooks = grpBooks.map((b, idx) => ({
         ...b,
         rack: rackNum,
         column_num: assignedCol,
-        position: idx + 1
+        position: startPos + idx + 1
       }));
 
-      const colObj = {
-        colNum: assignedCol,
-        rack: rackNum,
-        books: normalizedBooks,
-        saved: false,
-        saving: true
-      };
-      rackColumns.push(colObj);
-      renderRackVideoColumns();
-      state.saveChain = state.saveChain.then(() => saveColumnToInventory(colObj));
+      if (existingCol) {
+        existingCol.books.push(...normalizedBooks);
+        existingCol.saved = false;
+        existingCol.saving = true;
+        renderRackVideoColumns();
+        const batchObj = { colNum: assignedCol, rack: rackNum, books: normalizedBooks, saved: false, saving: true };
+        state.saveChain = state.saveChain.then(async () => {
+          const ok = await saveColumnToInventory(batchObj);
+          existingCol.saved = ok;
+          existingCol.saving = false;
+          renderRackVideoColumns();
+          return ok;
+        });
+      } else {
+        const colObj = {
+          colNum: assignedCol,
+          rack: rackNum,
+          books: normalizedBooks,
+          saved: false,
+          saving: true
+        };
+        rackColumns.push(colObj);
+        renderRackVideoColumns();
+        state.saveChain = state.saveChain.then(() => saveColumnToInventory(colObj));
+      }
     }
   }
 

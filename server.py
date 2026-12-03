@@ -319,6 +319,7 @@ class BookstoreAPIHandler(SimpleHTTPRequestHandler):
             rack_num = str(body.get("rack_number") or body.get("rack") or "40000").strip() or "40000"
             column_hint = body.get("column_hint")
             known_titles = body.get("known_titles") or []
+            audio_clip = body.get("audio_clip")
             if not frames or not isinstance(frames, list):
                 self._send_json({"error": "Video frames are required."}, 400)
                 return
@@ -328,7 +329,8 @@ class BookstoreAPIHandler(SimpleHTTPRequestHandler):
                 rack_number=rack_num,
                 google_api_key=google_key,
                 column_hint=column_hint,
-                known_titles=known_titles
+                known_titles=known_titles,
+                audio_clip=audio_clip
             )
             self._send_json({"success": True, "rack": rack_num, "books": books, "count": len(books)})
             return

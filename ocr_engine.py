@@ -850,7 +850,8 @@ def scan_rack_video_frames(
     rack_number: str = "40000",
     google_api_key: Optional[str] = None,
     column_hint: Optional[int] = None,
-    known_titles: Optional[List[str]] = None
+    known_titles: Optional[List[str]] = None,
+    audio_clip: Optional[str] = None
 ) -> List[Dict[str, Any]]:
     """
     Analyzes sequential video frames of a bookstore rack using Google Gemini Vision AI.
@@ -874,6 +875,16 @@ def scan_rack_video_frames(
     if known_list:
         known_block = f"\nAlready scanned books (DO NOT include these again): {json.dumps(known_list[-60:])}\n"
 
+    has_audio = bool(audio_clip and isinstance(audio_clip, str) and audio_clip.strip())
+    audio_block = ""
+    if has_audio:
+        audio_block = (
+            "\nAUDIO CUE RULE:\n"
+            "- An audio clip recorded during this video segment is attached.\n"
+            "- Listen carefully for spoken column numbers (e.g., \"Column 1\", \"Column 2\", \"Column 3\", \"Column 4\") or notes.\n"
+            "- Use the spoken column number as the authoritative `column_num` for the books shown when that cue is spoken.\n"
+        )
+
     col_instruction = (
         f'- "column_num": Integer column number (left-to-right within the new columns visible here, starting at {start_col}; increment by 1 for each distinct vertical column).'
         if column_hint is not None
@@ -888,7 +899,7 @@ IMPORTANT SHELF BOUNDARY RULE:
 - Racks/shelves are separated horizontally by a white separator or a wooden separator (shelf board/ledge).
 - Focus ONLY on the primary rack shelf that holds the majority of the books in the photo.
 - If there are any books visible BELOW the horizontal white or wooden separator (or on a separate shelf above a top separator), DO NOT count or include them — they belong to a different rack.
-{known_block}
+{audio_block}{known_block}
 Instructions:
 1. Identify the main rack shelf (holding the majority of books) and ignore any books below (or outside) the horizontal white/wooden rack separator.
 2. Examine EVERY vertical column visible on the main rack shelf from left to right and top to bottom (positions). Each distinct vertical stack of books is its own column — never merge books from a neighboring column to the right into the previous column, and never skip a column unless every book in it is already in the previously scanned list.
@@ -917,6 +928,16 @@ Return STRICTLY a valid JSON array of objects with those keys, sorted by column_
             elif "image/webp" in header:
                 mime_type = "image/webp"
         parts.append({"inlineData": {"mimeType": mime_type, "data": b64}})
+
+    if has_audio:
+        audio_mime = "audio/wav"
+        audio_b64 = audio_clip.strip()
+        if audio_b64.startswith("data:") and "," in audio_b64:
+            header, audio_b64 = audio_b64.split(",", 1)
+            if ";" in header:
+                audio_mime = header.split(":", 1)[1].split(";", 1)[0] or "audio/wav"
+        if audio_b64:
+            parts.append({"inlineData": {"mimeType": audio_mime, "data": audio_b64}})
 
     if len(parts) <= 1:
         return []
