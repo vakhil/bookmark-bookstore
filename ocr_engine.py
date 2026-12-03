@@ -875,19 +875,19 @@ def scan_rack_video_frames(
         known_block = f"\nAlready scanned books (DO NOT include these again): {json.dumps(known_list[-60:])}\n"
 
     col_instruction = (
-        f'- "column_num": Integer column number (use {start_col} for this column, or increment if a second distinct vertical column is clearly visible).'
+        f'- "column_num": Integer column number (left-to-right within the new columns visible here, starting at {start_col}; increment by 1 for each distinct vertical column).'
         if column_hint is not None
         else '- "column_num": Integer column number (1 for the first column of books, 2 for the next column, etc.).'
     )
 
     prompt = f"""You are a bookstore inventory scanner analyzing sequential frames/photos from a rack (Rack {clean_rack}).
-In this bookstore rack, books are arranged neatly in vertical columns (one line of books stacked/lined from top to bottom is a column, and the rack has 1 or more columns).
-Note: Consecutive photos/frames often have an overlapping union of 1-3 books from the previous photo. You MUST skip any book that matches or is a partial/slightly different spelling of an already-scanned book, and ONLY return the new books!
+In this bookstore rack, books are arranged neatly in vertical columns side-by-side (left to right). One vertical stack/line of books from top to bottom is a column.
+A single photo may show 1, 2, or 3+ columns at once, and consecutive photos often overlap (e.g. Photo 1 shows Col 1 & 2, Photo 2 shows Col 1, 2 & 3, Photo 3 shows Col 3 & 4).
 {known_block}
 Instructions:
-1. Examine all frames in order from start to finish.
-2. Identify every distinct book visible in these frames.
-3. Deduplicate books that appear across overlapping photos/frames (and exclude any already scanned books or partial matches listed above).
+1. Examine the photo(s)/frame(s) from left to right (columns) and top to bottom (positions).
+2. If a column or book is ALREADY in the previously scanned books list above (even with slightly different spelling or partial title), SKIP IT completely.
+3. Only output the NEW books in the NEW column(s) that have not been scanned yet.
 4. For each NEW book, assign:
    - "title": Exact book title visible on the spine or cover.
    - "author": Author name if visible (or "Author" if not legible).

@@ -4141,13 +4141,13 @@ function initRackVideoAdd() {
       try {
         const knownTitles = [];
         const knownNorms = [];
+        let nextColNum = 1;
         let saveChain = Promise.resolve();
 
         for (let i = 0; i < files.length; i++) {
-          const colNum = i + 1;
           if (statusEl) {
             const readySummary = rackColumns.length > 0 ? `✅ ${rackColumns.length} column(s) found & saving in 5-book batches! ` : '';
-            statusEl.textContent = `${readySummary}Scanning Column ${colNum} photo (${i + 1}/${files.length})...`;
+            statusEl.textContent = `${readySummary}Scanning photo ${i + 1}/${files.length} (starting from Column ${nextColNum})...`;
           }
 
           const base64Img = await downscaleImage(files[i], 1400, 0.85);
@@ -4157,34 +4157,45 @@ function initRackVideoAdd() {
             body: JSON.stringify({
               frames: [base64Img],
               rack_number: rackNum,
-              column_hint: colNum,
+              column_hint: nextColNum,
               known_titles: knownTitles
             })
           });
           const data = await res.json();
           if (!res.ok || data.error) {
-            throw new Error(data.error || `Failed on Column ${colNum} photo`);
+            throw new Error(data.error || `Failed on photo ${i + 1}`);
           }
 
           const rawBooks = Array.isArray(data.books) ? data.books : [];
-          const newBooks = [];
+          // Group new (non-duplicate) books by Gemini's detected raw column_num (in ascending order)
+          const colGroupsMap = new Map();
           rawBooks.forEach((b) => {
             if (_isDuplicateRackTitle(b.title, knownNorms)) return;
             knownNorms.push(_normSearchText(b.title));
             knownTitles.push(b.title);
-            newBooks.push({
-              ...b,
-              rack: rackNum,
-              column_num: colNum,
-              position: newBooks.length + 1
-            });
+            const rawCol = parseInt(b.column_num, 10) || nextColNum;
+            if (!colGroupsMap.has(rawCol)) colGroupsMap.set(rawCol, []);
+            colGroupsMap.get(rawCol).push(b);
           });
 
-          if (newBooks.length > 0) {
-            const colObj = {
-              colNum,
+          const sortedRawCols = Array.from(colGroupsMap.keys()).sort((a, b) => a - b);
+          for (const rc of sortedRawCols) {
+            const grpBooks = colGroupsMap.get(rc) || [];
+            if (grpBooks.length === 0) continue;
+            const assignedCol = nextColNum;
+            nextColNum += 1;
+
+            const normalizedBooks = grpBooks.map((b, idx) => ({
+              ...b,
               rack: rackNum,
-              books: newBooks,
+              column_num: assignedCol,
+              position: idx + 1
+            }));
+
+            const colObj = {
+              colNum: assignedCol,
+              rack: rackNum,
+              books: normalizedBooks,
               saved: false,
               saving: true
             };
