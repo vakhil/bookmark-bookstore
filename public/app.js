@@ -4021,12 +4021,13 @@ function initRackVideoAdd() {
       const knownTitles = [];
       const knownSet = new Set();
       let nextColNum = 1;
+      let saveChain = Promise.resolve();
 
       for (let cIdx = 0; cIdx < chunks.length; cIdx++) {
         const currentColHint = nextColNum;
         if (statusEl) {
-          const readySummary = rackColumns.length > 0 ? `✅ ${rackColumns.length} column(s) ready! ` : '';
-          statusEl.textContent = `${readySummary}Processing Column ${currentColHint} (segment ${cIdx + 1}/${chunks.length}) in background...`;
+          const readySummary = rackColumns.length > 0 ? `✅ ${rackColumns.length} column(s) found & saving in background! ` : '';
+          statusEl.textContent = `${readySummary}Reading Column ${currentColHint} (segment ${cIdx + 1}/${chunks.length})...`;
         }
 
         const res = await fetch('/api/books/scan-rack-video', {
@@ -4060,22 +4061,31 @@ function initRackVideoAdd() {
         });
 
         if (newBooks.length > 0) {
-          rackColumns.push({
+          const colObj = {
             colNum: currentColHint,
             rack: rackNum,
             books: newBooks,
             saved: false,
-            saving: false
-          });
+            saving: true
+          };
+          rackColumns.push(colObj);
           nextColNum += 1;
           renderRackVideoColumns();
+
+          // Auto-upload this column to DB in background while the next column is being read
+          saveChain = saveChain.then(() => saveColumnToInventory(colObj));
         }
       }
 
       if (statusEl) {
+        statusEl.textContent = '⏳ Finishing background DB uploads...';
+      }
+      await saveChain;
+
+      if (statusEl) {
         const totalDetected = rackColumns.reduce((a, c) => a + c.books.length, 0);
         statusEl.textContent = totalDetected > 0
-          ? `✅ Finished scanning! Found ${totalDetected} books across ${rackColumns.length} column(s) in Rack ${rackNum}.`
+          ? `✅ Done! Saved ${totalDetected} books across ${rackColumns.length} column(s) to Rack ${rackNum}.`
           : 'No books clearly detected in the video. Try a slower, well-lit pan.';
       }
     } catch (err) {
