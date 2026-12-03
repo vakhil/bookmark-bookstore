@@ -3954,7 +3954,7 @@ function initRackVideoAdd() {
     }
   };
 
-  async function extractVideoFrames(file, maxFrames = 15, maxWidth = 1024, quality = 0.72) {
+  async function extractVideoFrames(file, maxFrames = 15, maxWidth = 1400, quality = 0.85) {
     return new Promise((resolve, reject) => {
       const video = document.createElement('video');
       const url = URL.createObjectURL(file);
@@ -4024,16 +4024,18 @@ function initRackVideoAdd() {
         chunks.push(allFrames.slice(i, i + chunkSize));
       }
 
-      const knownTitles = [];
-      const knownSet = new Set();
-      let nextColNum = 1;
-      let saveChain = Promise.resolve();
+      const state = {
+        knownTitles: [],
+        knownNorms: [],
+        nextColNum: 1,
+        saveChain: Promise.resolve()
+      };
 
       for (let cIdx = 0; cIdx < chunks.length; cIdx++) {
-        const currentColHint = nextColNum;
+        const currentColHint = state.nextColNum;
         if (statusEl) {
           const readySummary = rackColumns.length > 0 ? `✅ ${rackColumns.length} column(s) found & saving in background! ` : '';
-          statusEl.textContent = `${readySummary}Reading Column ${currentColHint} (segment ${cIdx + 1}/${chunks.length})...`;
+          statusEl.textContent = `${readySummary}Reading from Column ${currentColHint} (segment ${cIdx + 1}/${chunks.length})...`;
         }
 
         const res = await fetch('/api/books/scan-rack-video', {
@@ -4043,7 +4045,7 @@ function initRackVideoAdd() {
             frames: chunks[cIdx],
             rack_number: rackNum,
             column_hint: currentColHint,
-            known_titles: knownTitles
+            known_titles: state.knownTitles
           })
         });
         const data = await res.json();
@@ -4051,42 +4053,13 @@ function initRackVideoAdd() {
           throw new Error(data.error || `Failed on segment ${cIdx + 1}`);
         }
 
-        const rawBooks = Array.isArray(data.books) ? data.books : [];
-        const newBooks = [];
-        rawBooks.forEach((b) => {
-          const tKey = (b.title || '').trim().toLowerCase();
-          if (!tKey || knownSet.has(tKey)) return;
-          knownSet.add(tKey);
-          knownTitles.push(b.title);
-          newBooks.push({
-            ...b,
-            rack: rackNum,
-            column_num: currentColHint,
-            position: newBooks.length + 1
-          });
-        });
-
-        if (newBooks.length > 0) {
-          const colObj = {
-            colNum: currentColHint,
-            rack: rackNum,
-            books: newBooks,
-            saved: false,
-            saving: true
-          };
-          rackColumns.push(colObj);
-          nextColNum += 1;
-          renderRackVideoColumns();
-
-          // Auto-upload this column to DB in background while the next column is being read
-          saveChain = saveChain.then(() => saveColumnToInventory(colObj));
-        }
+        _appendScannedColumns(Array.isArray(data.books) ? data.books : [], rackNum, state);
       }
 
       if (statusEl) {
         statusEl.textContent = '⏳ Finishing background DB uploads...';
       }
-      await saveChain;
+      await state.saveChain;
 
       if (statusEl) {
         const totalDetected = rackColumns.reduce((a, c) => a + c.books.length, 0);
@@ -4122,6 +4095,45 @@ function initRackVideoAdd() {
     return false;
   }
 
+  function _appendScannedColumns(rawBooks, rackNum, state) {
+    // Group new (non-duplicate) books by Gemini's detected raw column_num (in ascending order)
+    const colGroupsMap = new Map();
+    rawBooks.forEach((b) => {
+      if (_isDuplicateRackTitle(b.title, state.knownNorms)) return;
+      state.knownNorms.push(_normSearchText(b.title));
+      state.knownTitles.push(b.title);
+      const rawCol = parseInt(b.column_num, 10) || state.nextColNum;
+      if (!colGroupsMap.has(rawCol)) colGroupsMap.set(rawCol, []);
+      colGroupsMap.get(rawCol).push(b);
+    });
+
+    const sortedRawCols = Array.from(colGroupsMap.keys()).sort((a, b) => a - b);
+    for (const rc of sortedRawCols) {
+      const grpBooks = colGroupsMap.get(rc) || [];
+      if (grpBooks.length === 0) continue;
+      const assignedCol = state.nextColNum;
+      state.nextColNum += 1;
+
+      const normalizedBooks = grpBooks.map((b, idx) => ({
+        ...b,
+        rack: rackNum,
+        column_num: assignedCol,
+        position: idx + 1
+      }));
+
+      const colObj = {
+        colNum: assignedCol,
+        rack: rackNum,
+        books: normalizedBooks,
+        saved: false,
+        saving: true
+      };
+      rackColumns.push(colObj);
+      renderRackVideoColumns();
+      state.saveChain = state.saveChain.then(() => saveColumnToInventory(colObj));
+    }
+  }
+
   if (btnUploadPhotos && photoInput) {
     btnUploadPhotos.addEventListener('click', () => {
       photoInput.value = '';
@@ -4139,15 +4151,17 @@ function initRackVideoAdd() {
       btnUpload.disabled = true;
 
       try {
-        const knownTitles = [];
-        const knownNorms = [];
-        let nextColNum = 1;
-        let saveChain = Promise.resolve();
+        const state = {
+          knownTitles: [],
+          knownNorms: [],
+          nextColNum: 1,
+          saveChain: Promise.resolve()
+        };
 
         for (let i = 0; i < files.length; i++) {
           if (statusEl) {
             const readySummary = rackColumns.length > 0 ? `✅ ${rackColumns.length} column(s) found & saving in 5-book batches! ` : '';
-            statusEl.textContent = `${readySummary}Scanning photo ${i + 1}/${files.length} (starting from Column ${nextColNum})...`;
+            statusEl.textContent = `${readySummary}Scanning photo ${i + 1}/${files.length} (starting from Column ${state.nextColNum})...`;
           }
 
           const base64Img = await downscaleImage(files[i], 1400, 0.85);
@@ -4157,8 +4171,8 @@ function initRackVideoAdd() {
             body: JSON.stringify({
               frames: [base64Img],
               rack_number: rackNum,
-              column_hint: nextColNum,
-              known_titles: knownTitles
+              column_hint: state.nextColNum,
+              known_titles: state.knownTitles
             })
           });
           const data = await res.json();
@@ -4166,47 +4180,11 @@ function initRackVideoAdd() {
             throw new Error(data.error || `Failed on photo ${i + 1}`);
           }
 
-          const rawBooks = Array.isArray(data.books) ? data.books : [];
-          // Group new (non-duplicate) books by Gemini's detected raw column_num (in ascending order)
-          const colGroupsMap = new Map();
-          rawBooks.forEach((b) => {
-            if (_isDuplicateRackTitle(b.title, knownNorms)) return;
-            knownNorms.push(_normSearchText(b.title));
-            knownTitles.push(b.title);
-            const rawCol = parseInt(b.column_num, 10) || nextColNum;
-            if (!colGroupsMap.has(rawCol)) colGroupsMap.set(rawCol, []);
-            colGroupsMap.get(rawCol).push(b);
-          });
-
-          const sortedRawCols = Array.from(colGroupsMap.keys()).sort((a, b) => a - b);
-          for (const rc of sortedRawCols) {
-            const grpBooks = colGroupsMap.get(rc) || [];
-            if (grpBooks.length === 0) continue;
-            const assignedCol = nextColNum;
-            nextColNum += 1;
-
-            const normalizedBooks = grpBooks.map((b, idx) => ({
-              ...b,
-              rack: rackNum,
-              column_num: assignedCol,
-              position: idx + 1
-            }));
-
-            const colObj = {
-              colNum: assignedCol,
-              rack: rackNum,
-              books: normalizedBooks,
-              saved: false,
-              saving: true
-            };
-            rackColumns.push(colObj);
-            renderRackVideoColumns();
-            saveChain = saveChain.then(() => saveColumnToInventory(colObj));
-          }
+          _appendScannedColumns(Array.isArray(data.books) ? data.books : [], rackNum, state);
         }
 
         if (statusEl) statusEl.textContent = '⏳ Finishing background DB uploads...';
-        await saveChain;
+        await state.saveChain;
 
         if (statusEl) {
           const totalDetected = rackColumns.reduce((a, c) => a + c.books.length, 0);
