@@ -857,6 +857,8 @@ def scan_rack_video_frames(
     if not frames:
         return []
 
+    import genre_classifier
+
     api_key = google_api_key if is_valid_google_key(google_api_key) else get_google_api_key()
     if not api_key:
         return []
