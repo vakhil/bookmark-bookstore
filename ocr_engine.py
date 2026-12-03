@@ -883,12 +883,18 @@ def scan_rack_video_frames(
     prompt = f"""You are a bookstore inventory scanner analyzing sequential frames/photos from a rack (Rack {clean_rack}).
 In this bookstore rack, books are arranged neatly in vertical columns side-by-side (left to right). One vertical stack/line of books from top to bottom is a column.
 A single photo may show 1, 2, or 3+ columns at once, and consecutive photos often overlap (e.g. Photo 1 shows Col 1 & 2, Photo 2 shows Col 1, 2 & 3, Photo 3 shows Col 3 & 4).
+
+IMPORTANT SHELF BOUNDARY RULE:
+- Racks/shelves are separated horizontally by a white separator or a wooden separator (shelf board/ledge).
+- Focus ONLY on the primary rack shelf that holds the majority of the books in the photo.
+- If there are any books visible BELOW the horizontal white or wooden separator (or on a separate shelf above a top separator), DO NOT count or include them — they belong to a different rack.
 {known_block}
 Instructions:
-1. Examine the photo(s)/frame(s) from left to right (columns) and top to bottom (positions).
-2. If a column or book is ALREADY in the previously scanned books list above (even with slightly different spelling or partial title), SKIP IT completely.
-3. Only output the NEW books in the NEW column(s) that have not been scanned yet.
-4. For each NEW book, assign:
+1. Identify the main rack shelf (holding the majority of books) and ignore any books below (or outside) the horizontal white/wooden rack separator.
+2. Examine the main rack shelf from left to right (columns) and top to bottom (positions).
+3. If a column or book is ALREADY in the previously scanned books list above (even with slightly different spelling or partial title), SKIP IT completely.
+4. Only output the NEW books in the NEW column(s) on the main rack shelf that have not been scanned yet.
+5. For each NEW book, assign:
    - "title": Exact book title visible on the spine or cover.
    - "author": Author name if visible (or "Author" if not legible).
    - "genre": Likely genre/category (e.g. Fiction, Self-Help, History, Business & Economics, Philosophy, Science & Technology, General Non-Fiction).
