@@ -706,12 +706,16 @@
                   <label for="rackVideoNumber" style="display: block; font-size: 0.78rem; font-weight: 700; color: #1e3a8a; margin-bottom: 0.25rem;">Rack Number</label>
                   <input type="text" id="rackVideoNumber" value="40000" placeholder="e.g. 40000" style="width: 100%; padding: 0.65rem 0.85rem; border: 1.5px solid #93c5fd; border-radius: 8px; font-size: 1rem; font-weight: 800; color: #1e3a8a; background: #ffffff;">
                 </div>
-                <button type="button" class="btn btn-primary" id="btnUploadRackVideo" style="font-size: 1rem; padding: 0.72rem 1.5rem; display: inline-flex; align-items: center; gap: 0.5rem; cursor: pointer; border-radius: 8px; font-weight: 700; height: 46px;">
+                <button type="button" class="btn btn-primary" id="btnUploadRackVideo" style="font-size: 1rem; padding: 0.72rem 1.3rem; display: inline-flex; align-items: center; gap: 0.5rem; cursor: pointer; border-radius: 8px; font-weight: 700; height: 46px;">
                   <span>🎬</span> Upload Rack Video
+                </button>
+                <button type="button" class="btn btn-success" id="btnUploadRackPhotos" style="font-size: 1rem; padding: 0.72rem 1.3rem; display: inline-flex; align-items: center; gap: 0.5rem; cursor: pointer; border-radius: 8px; font-weight: 700; height: 46px;">
+                  <span>📸</span> Upload Column Photos
                 </button>
               </div>
 
               <input type="file" id="rackVideoFileInput" accept="video/*" class="hidden-file-input">
+              <input type="file" id="rackPhotoFileInput" accept="image/*" multiple class="hidden-file-input">
               <div id="rackVideoStatus" class="photo-meta" style="margin-top: 0.5rem; font-weight: 600;"></div>
             </div>
 
@@ -1106,6 +1110,6 @@
 
   </div> <!-- End #appGuardedContent -->
 
-  <script src="/app.js?v=5.7"></script>
+  <script src="/app.js?v=5.8"></script>
 </body>
 </html>

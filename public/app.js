@@ -38,10 +38,8 @@ document.addEventListener('DOMContentLoaded', () => {
   safeInit('initEditSalePaymentModal', initEditSalePaymentModal);
   safeInit('initLiveCamera', initLiveCamera);
 
-  // Initial load - restore any locally-remembered book changes first, then fetch core stats
-  if (typeof restorePendingChangesFromBrowser === 'function') {
-    restorePendingChangesFromBrowser();
-  }
+  // Clear legacy localStorage pending sync now that Turso is the live persistent DB
+  try { localStorage.removeItem('bm_pending_turso_sync'); } catch (e) {}
   fetchStats();
   // Silently pre-warm instant client-side search index (also restores from localStorage immediately)
   if (typeof initInstantSearchIndex === 'function') {
@@ -3824,6 +3822,8 @@ async function processStackPhoto(base64Data, filename = 'stack.jpg') {
 function initRackVideoAdd() {
   const btnUpload = document.getElementById('btnUploadRackVideo');
   const fileInput = document.getElementById('rackVideoFileInput');
+  const btnUploadPhotos = document.getElementById('btnUploadRackPhotos');
+  const photoInput = document.getElementById('rackPhotoFileInput');
   const rackInput = document.getElementById('rackVideoNumber');
   const statusEl = document.getElementById('rackVideoStatus');
   const listEl = document.getElementById('rackVideoResultsList');
@@ -4103,6 +4103,100 @@ function initRackVideoAdd() {
       fileInput.value = '';
     }
   });
+
+  if (btnUploadPhotos && photoInput) {
+    btnUploadPhotos.addEventListener('click', () => {
+      photoInput.value = '';
+      photoInput.click();
+    });
+
+    photoInput.addEventListener('change', async () => {
+      const files = Array.from(photoInput.files || []);
+      if (files.length === 0) return;
+
+      const rackNum = (rackInput && rackInput.value.trim()) ? rackInput.value.trim() : '40000';
+      rackColumns = [];
+      renderRackVideoColumns();
+      btnUploadPhotos.disabled = true;
+      btnUpload.disabled = true;
+
+      try {
+        const knownTitles = [];
+        const knownSet = new Set();
+        let saveChain = Promise.resolve();
+
+        for (let i = 0; i < files.length; i++) {
+          const colNum = i + 1;
+          if (statusEl) {
+            const readySummary = rackColumns.length > 0 ? `✅ ${rackColumns.length} column(s) found & saving in 5-book batches! ` : '';
+            statusEl.textContent = `${readySummary}Scanning Column ${colNum} photo (${i + 1}/${files.length})...`;
+          }
+
+          const base64Img = await downscaleImage(files[i], 1400, 0.85);
+          const res = await fetch('/api/books/scan-rack-video', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              frames: [base64Img],
+              rack_number: rackNum,
+              column_hint: colNum,
+              known_titles: knownTitles
+            })
+          });
+          const data = await res.json();
+          if (!res.ok || data.error) {
+            throw new Error(data.error || `Failed on Column ${colNum} photo`);
+          }
+
+          const rawBooks = Array.isArray(data.books) ? data.books : [];
+          const newBooks = [];
+          rawBooks.forEach((b) => {
+            const tKey = (b.title || '').trim().toLowerCase();
+            if (!tKey || knownSet.has(tKey)) return;
+            knownSet.add(tKey);
+            knownTitles.push(b.title);
+            newBooks.push({
+              ...b,
+              rack: rackNum,
+              column_num: colNum,
+              position: newBooks.length + 1
+            });
+          });
+
+          if (newBooks.length > 0) {
+            const colObj = {
+              colNum,
+              rack: rackNum,
+              books: newBooks,
+              saved: false,
+              saving: true
+            };
+            rackColumns.push(colObj);
+            renderRackVideoColumns();
+            saveChain = saveChain.then(() => saveColumnToInventory(colObj));
+          }
+        }
+
+        if (statusEl) statusEl.textContent = '⏳ Finishing background DB uploads...';
+        await saveChain;
+
+        if (statusEl) {
+          const totalDetected = rackColumns.reduce((a, c) => a + c.books.length, 0);
+          statusEl.textContent = totalDetected > 0
+            ? `✅ Done! Saved ${totalDetected} books across ${rackColumns.length} column(s) to Rack ${rackNum}.`
+            : 'No books clearly detected in the uploaded photos.';
+        }
+      } catch (err) {
+        console.error('Rack photos scan error:', err);
+        if (statusEl) statusEl.textContent = 'Error: ' + err.message;
+        alert('Rack photo scan failed: ' + err.message);
+      } finally {
+        btnUploadPhotos.disabled = false;
+        btnUpload.disabled = false;
+        photoInput.value = '';
+      }
+    });
+  }
 
   if (saveBtn) {
     saveBtn.addEventListener('click', async () => {
@@ -6848,60 +6942,16 @@ function getStoredPendingSync() {
 }
 
 function rememberAndSyncBookChanges(upserts = [], deletes = []) {
-  try {
-    const store = getStoredPendingSync();
-    const delSet = new Set(store.deletes || []);
-    (upserts || []).forEach(b => {
-      if (b && b.book_id) {
-        store.upserts[b.book_id] = b;
-        delSet.delete(b.book_id);
-      }
-    });
-    (deletes || []).forEach(bid => {
-      if (bid) {
-        delete store.upserts[bid];
-        delSet.add(bid);
-      }
-    });
-    store.deletes = Array.from(delSet);
-    localStorage.setItem(PENDING_SYNC_STORAGE_KEY, JSON.stringify(store));
-  } catch (e) {
-    console.warn('Could not persist pending book changes locally:', e);
-  }
-
-  // Also push to external portal immediately (best-effort)
+  // Both apps share Turso now; just invalidate external portal cache in background
   if ((upserts && upserts.length > 0) || (deletes && deletes.length > 0)) {
-    fetch(EXTERNAL_PORTAL_SYNC_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ upserts: upserts || [], deletes: deletes || [] })
+    fetch('https://external-book-search.vercel.app/api/sync/invalidate-cache', {
+      method: 'POST'
     }).catch(() => {});
   }
 }
 
 async function restorePendingChangesFromBrowser() {
-  const store = getStoredPendingSync();
-  const upserts = Object.values(store.upserts || {});
-  const deletes = store.deletes || [];
-  if (upserts.length === 0 && deletes.length === 0) return;
-
-  try {
-    await fetch('/api/sync/restore-pending', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ upserts, deletes })
-    });
-    fetchStats();
-    fetchUnassigned();
-  } catch (e) {}
-
-  try {
-    await fetch(EXTERNAL_PORTAL_SYNC_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ upserts, deletes })
-    });
-  } catch (e) {}
+  try { localStorage.removeItem(PENDING_SYNC_STORAGE_KEY); } catch (e) {}
 }
 
 function extractValid10DigitPhone(phone) {
