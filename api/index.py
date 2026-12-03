@@ -293,10 +293,18 @@ def _app_dispatch(environ, start_response):
         elif path == "/api/books/scan-rack-video":
             frames = body.get("frames", [])
             rack_num = str(body.get("rack_number") or body.get("rack") or "40000").strip() or "40000"
+            column_hint = body.get("column_hint")
+            known_titles = body.get("known_titles") or []
             if not frames or not isinstance(frames, list):
                 return json_response(start_response, {"error": "Video frames are required."}, status=400)
             google_key = body.get("google_api_key", None)
-            books = ocr_engine.scan_rack_video_frames(frames=frames, rack_number=rack_num, google_api_key=google_key)
+            books = ocr_engine.scan_rack_video_frames(
+                frames=frames,
+                rack_number=rack_num,
+                google_api_key=google_key,
+                column_hint=column_hint,
+                known_titles=known_titles
+            )
             return json_response(start_response, {"success": True, "rack": rack_num, "books": books, "count": len(books)})
 
         elif path in ("/api/books/bulk", "/api/books/batch-a", "/api/books/batch-b"):

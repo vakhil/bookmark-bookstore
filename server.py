@@ -317,11 +317,19 @@ class BookstoreAPIHandler(SimpleHTTPRequestHandler):
         elif path == "/api/books/scan-rack-video":
             frames = body.get("frames", [])
             rack_num = str(body.get("rack_number") or body.get("rack") or "40000").strip() or "40000"
+            column_hint = body.get("column_hint")
+            known_titles = body.get("known_titles") or []
             if not frames or not isinstance(frames, list):
                 self._send_json({"error": "Video frames are required."}, 400)
                 return
             google_key = body.get("google_api_key", None)
-            books = ocr_engine.scan_rack_video_frames(frames=frames, rack_number=rack_num, google_api_key=google_key)
+            books = ocr_engine.scan_rack_video_frames(
+                frames=frames,
+                rack_number=rack_num,
+                google_api_key=google_key,
+                column_hint=column_hint,
+                known_titles=known_titles
+            )
             self._send_json({"success": True, "rack": rack_num, "books": books, "count": len(books)})
             return
 

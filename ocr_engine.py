@@ -847,12 +847,14 @@ def predict_genre_with_llm(title: str, author: str = "") -> str:
 def scan_rack_video_frames(
     frames: List[str],
     rack_number: str = "40000",
-    google_api_key: Optional[str] = None
+    google_api_key: Optional[str] = None,
+    column_hint: Optional[int] = None,
+    known_titles: Optional[List[str]] = None
 ) -> List[Dict[str, Any]]:
     """
     Analyzes sequential video frames of a bookstore rack using Google Gemini Vision AI.
     Books in a rack are arranged in vertical columns (top to bottom = position 1, 2, 3...).
-    Returns deduplicated book records with rack, column_num, and position from top.
+    Supports pipelined chunk-by-chunk scanning via column_hint and known_titles deduplication.
     """
     if not frames:
         return []
@@ -864,20 +866,31 @@ def scan_rack_video_frames(
         return []
 
     clean_rack = str(rack_number or "40000").strip() or "40000"
+    start_col = int(column_hint) if (column_hint and int(column_hint) >= 1) else 1
+    known_list = [str(t).strip() for t in (known_titles or []) if str(t).strip()]
+    known_block = ""
+    if known_list:
+        known_block = f"\nAlready scanned books (DO NOT include these again): {json.dumps(known_list[-60:])}\n"
+
+    col_instruction = (
+        f'- "column_num": Integer column number (use {start_col} for this column, or increment if a second distinct vertical column is clearly visible).'
+        if column_hint is not None
+        else '- "column_num": Integer column number (1 for the first column of books, 2 for the next column, etc.).'
+    )
 
     prompt = f"""You are a bookstore inventory scanner analyzing sequential frames from a video panning across Rack {clean_rack}.
 In this bookstore rack, books are arranged neatly in vertical columns (one line of books stacked/lined from top to bottom is a column, and the rack has 1 or more columns).
-
+{known_block}
 Instructions:
 1. Examine all frames in order from start to finish.
-2. Identify every distinct book visible in the rack.
-3. Deduplicate books that appear across multiple overlapping frames so each physical book is listed ONLY ONCE.
+2. Identify every distinct book visible in these frames.
+3. Deduplicate books that appear across multiple overlapping frames (and exclude any already scanned books listed above).
 4. For each book, assign:
    - "title": Exact book title visible on the spine or cover.
    - "author": Author name if visible (or "Author" if not legible).
    - "genre": Likely genre/category (e.g. Fiction, Self-Help, History, Business & Economics, Philosophy, Science & Technology, General Non-Fiction).
    - "language": Language of the book (default "English").
-   - "column_num": Integer column number (1 for the first column of books, 2 for the next column, etc.).
+   {col_instruction}
    - "position": Integer position from the top within that column (1 = top-most book in that column, 2 = second from top, etc.).
 
 Return STRICTLY a valid JSON array of objects with those keys, sorted by column_num ascending then position ascending. Do not include markdown fences or extra text."""
@@ -933,12 +946,12 @@ Return STRICTLY a valid JSON array of objects with those keys, sorted by column_
         return []
 
     results = []
-    seen = set()
+    seen = set(t.lower() for t in known_list)
     for item in raw_items:
         if not isinstance(item, dict):
             continue
         title = (item.get("title") or "").strip()
-        if not title:
+        if not title or title.lower() in seen:
             continue
         author = (item.get("author") or "Author").strip() or "Author"
         raw_genre = (item.get("genre") or "").strip()
@@ -946,11 +959,11 @@ Return STRICTLY a valid JSON array of objects with those keys, sorted by column_
         language = (item.get("language") or "English").strip() or "English"
 
         try:
-            col = int(item.get("column_num") or 1)
+            col = int(item.get("column_num") or start_col)
             if col < 1:
-                col = 1
+                col = start_col
         except (ValueError, TypeError):
-            col = 1
+            col = start_col
         try:
             pos = int(item.get("position") or 1)
             if pos < 1:
@@ -958,10 +971,7 @@ Return STRICTLY a valid JSON array of objects with those keys, sorted by column_
         except (ValueError, TypeError):
             pos = 1
 
-        dedup_key = (title.lower(), col)
-        if dedup_key in seen:
-            continue
-        seen.add(dedup_key)
+        seen.add(title.lower())
 
         results.append({
             "title": title,

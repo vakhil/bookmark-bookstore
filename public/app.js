@@ -3832,46 +3832,123 @@ function initRackVideoAdd() {
 
   if (!btnUpload || !fileInput) return;
 
-  let rackVideoCandidates = [];
+  // Array of { colNum, rack, books: [...], saved: false, saving: false }
+  let rackColumns = [];
 
-  function renderRackVideoCandidates() {
-    if (countEl) countEl.textContent = rackVideoCandidates.length;
-    if (saveBtn) saveBtn.disabled = rackVideoCandidates.length === 0;
+  function totalUnsavedBooksCount() {
+    return rackColumns.reduce((acc, col) => acc + (col.saved ? 0 : col.books.length), 0);
+  }
+
+  function renderRackVideoColumns() {
+    const unsavedCount = totalUnsavedBooksCount();
+    if (countEl) countEl.textContent = unsavedCount;
+    if (saveBtn) saveBtn.disabled = unsavedCount === 0;
     if (!listEl) return;
 
-    if (rackVideoCandidates.length === 0) {
+    if (rackColumns.length === 0) {
       listEl.innerHTML = '';
       return;
     }
 
-    listEl.innerHTML = rackVideoCandidates.map((b, idx) => `
-      <div class="candidate-card" style="padding: 0.75rem 0.9rem; margin-bottom: 0.5rem;">
-        <div style="display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 0.45rem;">
-          <span style="font-size: 0.8rem; font-weight: 800; color: #1e3a8a; background: #dbeafe; padding: 0.15rem 0.55rem; border-radius: 6px;">
-            Rack ${escapeHtml(String(b.rack || '40000'))} &bull; Col ${b.column_num} &bull; Pos #${b.position}
-          </span>
-          <button type="button" class="btn btn-sm btn-outline" onclick="window._removeRackVideoCandidate(${idx})" style="color: #dc2626; border-color: #fca5a5; padding: 0.15rem 0.5rem; font-size: 0.75rem;">Remove</button>
+    listEl.innerHTML = rackColumns.map((col, cIdx) => {
+      const booksHtml = col.books.map((b, bIdx) => `
+        <div class="candidate-card" style="padding: 0.65rem 0.85rem; margin-bottom: 0.45rem; background: ${col.saved ? '#f0fdf4' : '#ffffff'};">
+          <div style="display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 0.4rem;">
+            <span style="font-size: 0.78rem; font-weight: 800; color: #1e3a8a; background: #dbeafe; padding: 0.12rem 0.5rem; border-radius: 6px;">
+              Rack ${escapeHtml(String(b.rack || col.rack))} &bull; Col ${b.column_num} &bull; Pos #${b.position}
+            </span>
+            ${col.saved ? '' : `<button type="button" class="btn btn-sm btn-outline" onclick="window._removeRackColBook(${cIdx}, ${bIdx})" style="color: #dc2626; border-color: #fca5a5; padding: 0.12rem 0.45rem; font-size: 0.74rem;">Remove</button>`}
+          </div>
+          <div style="display: flex; gap: 0.45rem; flex-wrap: wrap;">
+            <input type="text" ${col.saved ? 'disabled' : ''} value="${escapeHtml(b.title || '')}" onchange="window._updateRackColBook(${cIdx}, ${bIdx}, 'title', this.value)" placeholder="Title" style="flex: 2; min-width: 150px; padding: 0.38rem 0.55rem; border: 1px solid #cbd5e1; border-radius: 6px; font-weight: 700;">
+            <input type="text" ${col.saved ? 'disabled' : ''} value="${escapeHtml(b.author || '')}" onchange="window._updateRackColBook(${cIdx}, ${bIdx}, 'author', this.value)" placeholder="Author" style="flex: 1; min-width: 110px; padding: 0.38rem 0.55rem; border: 1px solid #cbd5e1; border-radius: 6px;">
+            <input type="number" min="1" ${col.saved ? 'disabled' : ''} value="${b.position}" onchange="window._updateRackColBook(${cIdx}, ${bIdx}, 'position', parseInt(this.value, 10) || 1)" title="Position from top" style="width: 64px; padding: 0.38rem; border: 1px solid #cbd5e1; border-radius: 6px;">
+          </div>
         </div>
-        <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
-          <input type="text" value="${escapeHtml(b.title || '')}" onchange="window._updateRackVideoCandidate(${idx}, 'title', this.value)" placeholder="Title" style="flex: 2; min-width: 160px; padding: 0.4rem 0.6rem; border: 1px solid #cbd5e1; border-radius: 6px; font-weight: 700;">
-          <input type="text" value="${escapeHtml(b.author || '')}" onchange="window._updateRackVideoCandidate(${idx}, 'author', this.value)" placeholder="Author" style="flex: 1; min-width: 120px; padding: 0.4rem 0.6rem; border: 1px solid #cbd5e1; border-radius: 6px;">
-          <input type="number" min="1" value="${b.column_num}" onchange="window._updateRackVideoCandidate(${idx}, 'column_num', parseInt(this.value, 10) || 1)" title="Column" style="width: 68px; padding: 0.4rem; border: 1px solid #cbd5e1; border-radius: 6px;">
-          <input type="number" min="1" value="${b.position}" onchange="window._updateRackVideoCandidate(${idx}, 'position', parseInt(this.value, 10) || 1)" title="Position from top" style="width: 68px; padding: 0.4rem; border: 1px solid #cbd5e1; border-radius: 6px;">
+      `).join('');
+
+      const saveColBtnHtml = col.saved
+        ? `<span style="font-size: 0.84rem; font-weight: 800; color: #15803d; background: #dcfce7; padding: 0.35rem 0.85rem; border-radius: 8px;">✅ Column ${col.colNum} Saved</span>`
+        : `<button type="button" class="btn btn-sm btn-success" ${col.saving || col.books.length === 0 ? 'disabled' : ''} onclick="window._saveSingleRackColumn(${cIdx})" style="font-weight: 800; padding: 0.4rem 0.9rem; font-size: 0.85rem;">
+            ${col.saving ? '⏳ Saving...' : `💾 Save Column ${col.colNum} (${col.books.length})`}
+          </button>`;
+
+      return `
+        <div style="background: #f8fafc; border: 1.5px solid ${col.saved ? '#86efac' : '#93c5fd'}; border-radius: 12px; padding: 0.9rem; margin-bottom: 0.9rem;">
+          <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.65rem; border-bottom: 1px solid #e2e8f0; padding-bottom: 0.5rem;">
+            <div style="font-weight: 800; color: #0f172a; font-size: 0.98rem;">
+              📚 Column ${col.colNum} <span style="font-size: 0.82rem; color: #64748b; font-weight: 600;">(${col.books.length} books &bull; Rack ${escapeHtml(String(col.rack))})</span>
+            </div>
+            ${saveColBtnHtml}
+          </div>
+          ${booksHtml}
         </div>
-      </div>
-    `).join('');
+      `;
+    }).join('');
   }
 
-  window._removeRackVideoCandidate = (idx) => {
-    rackVideoCandidates.splice(idx, 1);
-    renderRackVideoCandidates();
+  window._removeRackColBook = (cIdx, bIdx) => {
+    if (rackColumns[cIdx] && !rackColumns[cIdx].saved) {
+      rackColumns[cIdx].books.splice(bIdx, 1);
+      renderRackVideoColumns();
+    }
   };
 
-  window._updateRackVideoCandidate = (idx, field, val) => {
-    if (rackVideoCandidates[idx]) rackVideoCandidates[idx][field] = val;
+  window._updateRackColBook = (cIdx, bIdx, field, val) => {
+    if (rackColumns[cIdx] && rackColumns[cIdx].books[bIdx] && !rackColumns[cIdx].saved) {
+      rackColumns[cIdx].books[bIdx][field] = val;
+    }
   };
 
-  async function extractVideoFrames(file, maxFrames = 12, maxWidth = 1024, quality = 0.72) {
+  async function saveColumnToInventory(col) {
+    if (!col || col.saved || col.books.length === 0) return true;
+    col.saving = true;
+    renderRackVideoColumns();
+    try {
+      const payloadBooks = col.books.map(b => ({
+        title: b.title,
+        author: b.author || 'Author',
+        genre: b.genre || 'General Non-Fiction',
+        language: b.language || 'English',
+        rack: col.rack,
+        column_num: b.column_num || col.colNum,
+        position: b.position || 1,
+        notes: b.notes || `Scanned from Rack ${col.rack} video`
+      }));
+      const res = await fetch('/api/books/bulk', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ books: payloadBooks })
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        col.saved = true;
+        if (Array.isArray(data.books)) {
+          rememberAndSyncBookChanges(data.books, []);
+        }
+        clearSearchCache();
+        fetchStats();
+        return true;
+      } else {
+        alert(`Failed to save Column ${col.colNum}: ` + (data.error || 'Server error'));
+        return false;
+      }
+    } catch (err) {
+      alert(`Error saving Column ${col.colNum}: ` + err.message);
+      return false;
+    } finally {
+      col.saving = false;
+      renderRackVideoColumns();
+    }
+  }
+
+  window._saveSingleRackColumn = async (cIdx) => {
+    if (rackColumns[cIdx]) {
+      await saveColumnToInventory(rackColumns[cIdx]);
+    }
+  };
+
+  async function extractVideoFrames(file, maxFrames = 15, maxWidth = 1024, quality = 0.72) {
     return new Promise((resolve, reject) => {
       const video = document.createElement('video');
       const url = URL.createObjectURL(file);
@@ -3897,7 +3974,7 @@ function initRackVideoAdd() {
           const frames = [];
 
           for (let i = 0; i < targetCount; i++) {
-            const t = targetCount === 1 ? 0 : (duration * 0.05) + ((duration * 0.9) * i / (targetCount - 1));
+            const t = targetCount === 1 ? 0 : (duration * 0.04) + ((duration * 0.92) * i / (targetCount - 1));
             await new Promise((res) => {
               video.onseeked = () => res();
               video.currentTime = Math.min(duration, Math.max(0, t));
@@ -3928,31 +4005,77 @@ function initRackVideoAdd() {
     if (!file) return;
 
     const rackNum = (rackInput && rackInput.value.trim()) ? rackInput.value.trim() : '40000';
+    rackColumns = [];
+    renderRackVideoColumns();
     btnUpload.disabled = true;
     if (statusEl) statusEl.textContent = 'Reading video & extracting frames...';
 
     try {
-      const frames = await extractVideoFrames(file);
-      if (statusEl) statusEl.textContent = `Scanning ${frames.length} video frames for Rack ${rackNum} with Gemini AI...`;
-
-      const res = await fetch('/api/books/scan-rack-video', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ frames, rack_number: rackNum })
-      });
-      const data = await res.json();
-      if (!res.ok || data.error) {
-        throw new Error(data.error || 'Failed to scan rack video');
+      const allFrames = await extractVideoFrames(file);
+      const chunkSize = 3;
+      const chunks = [];
+      for (let i = 0; i < allFrames.length; i += chunkSize) {
+        chunks.push(allFrames.slice(i, i + chunkSize));
       }
 
-      rackVideoCandidates = Array.isArray(data.books) ? data.books : [];
-      // Default rack to 40000 (or entered rack number) for every extracted book
-      rackVideoCandidates.forEach(b => { b.rack = rackNum; });
-      renderRackVideoCandidates();
+      const knownTitles = [];
+      const knownSet = new Set();
+      let nextColNum = 1;
+
+      for (let cIdx = 0; cIdx < chunks.length; cIdx++) {
+        const currentColHint = nextColNum;
+        if (statusEl) {
+          const readySummary = rackColumns.length > 0 ? `✅ ${rackColumns.length} column(s) ready! ` : '';
+          statusEl.textContent = `${readySummary}Processing Column ${currentColHint} (segment ${cIdx + 1}/${chunks.length}) in background...`;
+        }
+
+        const res = await fetch('/api/books/scan-rack-video', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            frames: chunks[cIdx],
+            rack_number: rackNum,
+            column_hint: currentColHint,
+            known_titles: knownTitles
+          })
+        });
+        const data = await res.json();
+        if (!res.ok || data.error) {
+          throw new Error(data.error || `Failed on segment ${cIdx + 1}`);
+        }
+
+        const rawBooks = Array.isArray(data.books) ? data.books : [];
+        const newBooks = [];
+        rawBooks.forEach((b) => {
+          const tKey = (b.title || '').trim().toLowerCase();
+          if (!tKey || knownSet.has(tKey)) return;
+          knownSet.add(tKey);
+          knownTitles.push(b.title);
+          newBooks.push({
+            ...b,
+            rack: rackNum,
+            column_num: currentColHint,
+            position: newBooks.length + 1
+          });
+        });
+
+        if (newBooks.length > 0) {
+          rackColumns.push({
+            colNum: currentColHint,
+            rack: rackNum,
+            books: newBooks,
+            saved: false,
+            saving: false
+          });
+          nextColNum += 1;
+          renderRackVideoColumns();
+        }
+      }
 
       if (statusEl) {
-        statusEl.textContent = rackVideoCandidates.length > 0
-          ? `✅ Detected ${rackVideoCandidates.length} books across Rack ${rackNum}. Review below and click Save All.`
+        const totalDetected = rackColumns.reduce((a, c) => a + c.books.length, 0);
+        statusEl.textContent = totalDetected > 0
+          ? `✅ Finished scanning! Found ${totalDetected} books across ${rackColumns.length} column(s) in Rack ${rackNum}.`
           : 'No books clearly detected in the video. Try a slower, well-lit pan.';
       }
     } catch (err) {
@@ -3967,47 +4090,13 @@ function initRackVideoAdd() {
 
   if (saveBtn) {
     saveBtn.addEventListener('click', async () => {
-      if (rackVideoCandidates.length === 0) return;
+      const unsavedCols = rackColumns.filter(c => !c.saved && c.books.length > 0);
+      if (unsavedCols.length === 0) return;
       saveBtn.disabled = true;
-      saveBtn.textContent = 'Saving Rack Books...';
-      try {
-        const rackNum = (rackInput && rackInput.value.trim()) ? rackInput.value.trim() : '40000';
-        const payloadBooks = rackVideoCandidates.map(b => ({
-          title: b.title,
-          author: b.author || 'Author',
-          genre: b.genre || 'General Non-Fiction',
-          language: b.language || 'English',
-          rack: rackNum,
-          column_num: b.column_num || 1,
-          position: b.position || 1,
-          notes: b.notes || `Scanned from Rack ${rackNum} video`
-        }));
-
-        const res = await fetch('/api/books/bulk', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ books: payloadBooks })
-        });
-        const data = await res.json();
-        if (res.ok && data.success) {
-          if (Array.isArray(data.books)) {
-            rememberAndSyncBookChanges(data.books, []);
-          }
-          clearSearchCache();
-          alert(`🎉 Saved ${data.count} books to Rack ${rackNum}!`);
-          rackVideoCandidates = [];
-          renderRackVideoCandidates();
-          if (statusEl) statusEl.textContent = '';
-          fetchStats();
-        } else {
-          alert('Failed to save rack books: ' + (data.error || 'Server error'));
-        }
-      } catch (err) {
-        alert('Error saving rack books: ' + err.message);
-      } finally {
-        saveBtn.disabled = rackVideoCandidates.length === 0;
-        saveBtn.innerHTML = `💾 Save All (<span id="rackVideoCount">${rackVideoCandidates.length}</span>) Rack Books to Inventory`;
+      for (const col of unsavedCols) {
+        await saveColumnToInventory(col);
       }
+      renderRackVideoColumns();
     });
   }
 }
