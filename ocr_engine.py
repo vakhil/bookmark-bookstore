@@ -891,8 +891,8 @@ IMPORTANT SHELF BOUNDARY RULE:
 {known_block}
 Instructions:
 1. Identify the main rack shelf (holding the majority of books) and ignore any books below (or outside) the horizontal white/wooden rack separator.
-2. Examine the main rack shelf from left to right (columns) and top to bottom (positions). Each distinct vertical stack of books is its own column — never merge books from a neighboring column to the right into the previous column.
-3. If a column or book is ALREADY in the previously scanned books list above (even with slightly different spelling or partial title), SKIP IT completely.
+2. Examine EVERY vertical column visible on the main rack shelf from left to right and top to bottom (positions). Each distinct vertical stack of books is its own column — never merge books from a neighboring column to the right into the previous column, and never skip a column unless every book in it is already in the previously scanned list.
+3. If a book is ALREADY in the previously scanned books list above, skip that already-scanned copy; if there are 2 separate physical books on the shelf (even with similar or identical titles), treat them as 2 separate books.
 4. Only output NEW books on the main rack shelf whose titles are clearly legible (do NOT guess or hallucinate titles from blurry/unreadable spines).
 5. For each NEW book, assign:
    - "title": Exact book title clearly visible on the spine or cover.
@@ -957,32 +957,32 @@ Return STRICTLY a valid JSON array of objects with those keys, sorted by column_
     def _norm_t(s: str) -> str:
         return re.sub(r"\s+", " ", re.sub(r"[^a-z0-9\s]", " ", (s or "").lower())).strip()
 
-    def _is_dup_title(candidate: str, seen_norms: List[str]) -> bool:
+    def _is_dup_title(candidate: str, prev_norms: List[str]) -> bool:
         nc = _norm_t(candidate)
         if not nc:
             return True
         c_words = set(nc.split())
-        for prev in seen_norms:
+        for prev in prev_norms:
             if nc == prev:
-                return True
-            if len(nc) >= 6 and len(prev) >= 6 and (nc in prev or prev in nc):
                 return True
             p_words = set(prev.split())
             if c_words and p_words:
                 overlap = len(c_words & p_words) / max(len(c_words), len(p_words))
-                if overlap >= 0.72:
+                if overlap >= 0.88:
                     return True
-            if difflib.SequenceMatcher(None, nc, prev).ratio() >= 0.82:
+            if difflib.SequenceMatcher(None, nc, prev).ratio() >= 0.90:
                 return True
         return False
 
     results = []
-    seen_norms: List[str] = [_norm_t(t) for t in known_list if _norm_t(t)]
+    # Only deduplicate against titles from PREVIOUS frames/photos so 2 distinct books
+    # (even identical copies or similar titles) in the same scan stay separate.
+    prev_norms: List[str] = [_norm_t(t) for t in known_list if _norm_t(t)]
     for item in raw_items:
         if not isinstance(item, dict):
             continue
         title = (item.get("title") or "").strip()
-        if not title or _is_dup_title(title, seen_norms):
+        if not title or _is_dup_title(title, prev_norms):
             continue
         author = (item.get("author") or "Author").strip() or "Author"
         raw_genre = (item.get("genre") or "").strip()
@@ -1001,8 +1001,6 @@ Return STRICTLY a valid JSON array of objects with those keys, sorted by column_
                 pos = 1
         except (ValueError, TypeError):
             pos = 1
-
-        seen_norms.append(_norm_t(title))
 
         results.append({
             "title": title,

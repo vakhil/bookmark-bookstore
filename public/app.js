@@ -3954,7 +3954,7 @@ function initRackVideoAdd() {
     }
   };
 
-  async function extractVideoFrames(file, maxFrames = 15, maxWidth = 1400, quality = 0.85) {
+  async function extractVideoFrames(file, maxFrames = 18, maxWidth = 1400, quality = 0.85) {
     return new Promise((resolve, reject) => {
       const video = document.createElement('video');
       const url = URL.createObjectURL(file);
@@ -3971,7 +3971,7 @@ function initRackVideoAdd() {
       video.onloadedmetadata = async () => {
         try {
           const duration = video.duration || 1;
-          const targetCount = Math.min(maxFrames, Math.max(3, Math.ceil(duration / 0.8)));
+          const targetCount = Math.min(maxFrames, Math.max(3, Math.ceil(duration / 0.6)));
           const canvas = document.createElement('canvas');
           const scale = Math.min(1, maxWidth / (video.videoWidth || maxWidth));
           canvas.width = Math.round((video.videoWidth || 1024) * scale);
@@ -4019,9 +4019,11 @@ function initRackVideoAdd() {
     try {
       const allFrames = await extractVideoFrames(file);
       const chunkSize = 3;
+      const step = 2; // 1-frame overlap so no column falls on a chunk boundary
       const chunks = [];
-      for (let i = 0; i < allFrames.length; i += chunkSize) {
+      for (let i = 0; i < allFrames.length; i += step) {
         chunks.push(allFrames.slice(i, i + chunkSize));
+        if (i + chunkSize >= allFrames.length) break;
       }
 
       const state = {
@@ -4077,29 +4079,30 @@ function initRackVideoAdd() {
     }
   });
 
-  function _isDuplicateRackTitle(title, knownNormList) {
+  function _isDuplicateRackTitle(title, prevNormList) {
     const nc = _normSearchText(title);
     if (!nc) return true;
     const cWords = nc.split(' ').filter(Boolean);
-    for (let i = 0; i < knownNormList.length; i++) {
-      const prev = knownNormList[i];
+    for (let i = 0; i < prevNormList.length; i++) {
+      const prev = prevNormList[i];
       if (nc === prev) return true;
-      if (nc.length >= 6 && prev.length >= 6 && (nc.includes(prev) || prev.includes(nc))) return true;
       const pWords = prev.split(' ').filter(Boolean);
       if (cWords.length > 0 && pWords.length > 0) {
         const pSet = new Set(pWords);
         const common = cWords.filter(w => pSet.has(w)).length;
-        if (common / Math.max(cWords.length, pWords.length) >= 0.72) return true;
+        if (common / Math.max(cWords.length, pWords.length) >= 0.88) return true;
       }
     }
     return false;
   }
 
   function _appendScannedColumns(rawBooks, rackNum, state) {
-    // Group new (non-duplicate) books by Gemini's detected raw column_num (in ascending order)
+    // Only deduplicate against titles from PREVIOUS chunks/photos so 2 distinct books
+    // (even identical copies or similar titles) in the same scan stay separate.
+    const prevNorms = state.knownNorms.slice();
     const colGroupsMap = new Map();
     rawBooks.forEach((b) => {
-      if (_isDuplicateRackTitle(b.title, state.knownNorms)) return;
+      if (_isDuplicateRackTitle(b.title, prevNorms)) return;
       state.knownNorms.push(_normSearchText(b.title));
       state.knownTitles.push(b.title);
       const rawCol = parseInt(b.column_num, 10) || state.nextColNum;
