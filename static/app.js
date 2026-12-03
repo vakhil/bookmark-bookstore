@@ -4104,6 +4104,24 @@ function initRackVideoAdd() {
     }
   });
 
+  function _isDuplicateRackTitle(title, knownNormList) {
+    const nc = _normSearchText(title);
+    if (!nc) return true;
+    const cWords = nc.split(' ').filter(Boolean);
+    for (let i = 0; i < knownNormList.length; i++) {
+      const prev = knownNormList[i];
+      if (nc === prev) return true;
+      if (nc.length >= 6 && prev.length >= 6 && (nc.includes(prev) || prev.includes(nc))) return true;
+      const pWords = prev.split(' ').filter(Boolean);
+      if (cWords.length > 0 && pWords.length > 0) {
+        const pSet = new Set(pWords);
+        const common = cWords.filter(w => pSet.has(w)).length;
+        if (common / Math.max(cWords.length, pWords.length) >= 0.72) return true;
+      }
+    }
+    return false;
+  }
+
   if (btnUploadPhotos && photoInput) {
     btnUploadPhotos.addEventListener('click', () => {
       photoInput.value = '';
@@ -4122,7 +4140,7 @@ function initRackVideoAdd() {
 
       try {
         const knownTitles = [];
-        const knownSet = new Set();
+        const knownNorms = [];
         let saveChain = Promise.resolve();
 
         for (let i = 0; i < files.length; i++) {
@@ -4151,9 +4169,8 @@ function initRackVideoAdd() {
           const rawBooks = Array.isArray(data.books) ? data.books : [];
           const newBooks = [];
           rawBooks.forEach((b) => {
-            const tKey = (b.title || '').trim().toLowerCase();
-            if (!tKey || knownSet.has(tKey)) return;
-            knownSet.add(tKey);
+            if (_isDuplicateRackTitle(b.title, knownNorms)) return;
+            knownNorms.push(_normSearchText(b.title));
             knownTitles.push(b.title);
             newBooks.push({
               ...b,

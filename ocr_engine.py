@@ -764,6 +764,7 @@ def predict_genre_with_llm(title: str, author: str = "") -> str:
     if not clean_title:
         return "General Non-Fiction"
 
+    import difflib
     import genre_classifier
 
     # 1. First Priority: Call Google Gemini LLM with structured response
@@ -859,6 +860,7 @@ def scan_rack_video_frames(
     if not frames:
         return []
 
+    import difflib
     import genre_classifier
 
     api_key = google_api_key if is_valid_google_key(google_api_key) else get_google_api_key()
@@ -878,14 +880,15 @@ def scan_rack_video_frames(
         else '- "column_num": Integer column number (1 for the first column of books, 2 for the next column, etc.).'
     )
 
-    prompt = f"""You are a bookstore inventory scanner analyzing sequential frames from a video panning across Rack {clean_rack}.
+    prompt = f"""You are a bookstore inventory scanner analyzing sequential frames/photos from a rack (Rack {clean_rack}).
 In this bookstore rack, books are arranged neatly in vertical columns (one line of books stacked/lined from top to bottom is a column, and the rack has 1 or more columns).
+Note: Consecutive photos/frames often have an overlapping union of 1-3 books from the previous photo. You MUST skip any book that matches or is a partial/slightly different spelling of an already-scanned book, and ONLY return the new books!
 {known_block}
 Instructions:
 1. Examine all frames in order from start to finish.
 2. Identify every distinct book visible in these frames.
-3. Deduplicate books that appear across multiple overlapping frames (and exclude any already scanned books listed above).
-4. For each book, assign:
+3. Deduplicate books that appear across overlapping photos/frames (and exclude any already scanned books or partial matches listed above).
+4. For each NEW book, assign:
    - "title": Exact book title visible on the spine or cover.
    - "author": Author name if visible (or "Author" if not legible).
    - "genre": Likely genre/category (e.g. Fiction, Self-Help, History, Business & Economics, Philosophy, Science & Technology, General Non-Fiction).
@@ -945,13 +948,35 @@ Return STRICTLY a valid JSON array of objects with those keys, sorted by column_
     if not raw_items:
         return []
 
+    def _norm_t(s: str) -> str:
+        return re.sub(r"\s+", " ", re.sub(r"[^a-z0-9\s]", " ", (s or "").lower())).strip()
+
+    def _is_dup_title(candidate: str, seen_norms: List[str]) -> bool:
+        nc = _norm_t(candidate)
+        if not nc:
+            return True
+        c_words = set(nc.split())
+        for prev in seen_norms:
+            if nc == prev:
+                return True
+            if len(nc) >= 6 and len(prev) >= 6 and (nc in prev or prev in nc):
+                return True
+            p_words = set(prev.split())
+            if c_words and p_words:
+                overlap = len(c_words & p_words) / max(len(c_words), len(p_words))
+                if overlap >= 0.72:
+                    return True
+            if difflib.SequenceMatcher(None, nc, prev).ratio() >= 0.82:
+                return True
+        return False
+
     results = []
-    seen = set(t.lower() for t in known_list)
+    seen_norms: List[str] = [_norm_t(t) for t in known_list if _norm_t(t)]
     for item in raw_items:
         if not isinstance(item, dict):
             continue
         title = (item.get("title") or "").strip()
-        if not title or title.lower() in seen:
+        if not title or _is_dup_title(title, seen_norms):
             continue
         author = (item.get("author") or "Author").strip() or "Author"
         raw_genre = (item.get("genre") or "").strip()
@@ -971,7 +996,7 @@ Return STRICTLY a valid JSON array of objects with those keys, sorted by column_
         except (ValueError, TypeError):
             pos = 1
 
-        seen.add(title.lower())
+        seen_norms.append(_norm_t(title))
 
         results.append({
             "title": title,
