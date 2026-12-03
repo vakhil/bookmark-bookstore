@@ -178,10 +178,16 @@ def ensure_schema(conn):
             cursor.execute("CREATE INDEX IF NOT EXISTS idx_books_title ON books(title)")
             cursor.execute("CREATE INDEX IF NOT EXISTS idx_books_author ON books(author)")
             cursor.execute("CREATE INDEX IF NOT EXISTS idx_books_simple_genre ON books(simple_genre)")
+            cursor.execute("CREATE INDEX IF NOT EXISTS idx_books_title_lower_status ON books(lower(trim(title)), status)")
+            cursor.execute("CREATE INDEX IF NOT EXISTS idx_books_ext_status ON books(is_external, status)")
+            cursor.execute("CREATE INDEX IF NOT EXISTS idx_books_rack_col_pos ON books(rack, column_num, position)")
+            cursor.execute("CREATE INDEX IF NOT EXISTS idx_books_sgenre_lower ON books(lower(simple_genre), is_external, status)")
             cursor.execute("CREATE INDEX IF NOT EXISTS idx_st_order_id ON sales_transactions(order_id)")
             cursor.execute("CREATE INDEX IF NOT EXISTS idx_st_book_id ON sales_transactions(book_id)")
             cursor.execute("CREATE INDEX IF NOT EXISTS idx_st_id_desc ON sales_transactions(id DESC)")
             cursor.execute("CREATE INDEX IF NOT EXISTS idx_st_status ON sales_transactions(status)")
+            cursor.execute("CREATE INDEX IF NOT EXISTS idx_audit_book_id_desc ON audit_log(book_id, id DESC)")
+            cursor.execute("CREATE INDEX IF NOT EXISTS idx_audit_id_desc ON audit_log(id DESC)")
             conn.commit()
         except Exception:
             pass
