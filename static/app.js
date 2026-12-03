@@ -30,6 +30,7 @@ document.addEventListener('DOMContentLoaded', () => {
   safeInit('initSingleAdd', initSingleAdd);
   safeInit('initBatchA', initBatchA);
   safeInit('initBatchB', initBatchB);
+  safeInit('initRackVideoAdd', initRackVideoAdd);
   safeInit('initPOS', initPOS);
   safeInit('initUnassigned', initUnassigned);
   safeInit('initHistoryAndSync', initHistoryAndSync);
@@ -3818,6 +3819,197 @@ async function processAllStackPhotos() {
 async function processStackPhoto(base64Data, filename = 'stack.jpg') {
   addPhotoToStackQueue(base64Data, filename);
   await processAllStackPhotos();
+}
+
+function initRackVideoAdd() {
+  const btnUpload = document.getElementById('btnUploadRackVideo');
+  const fileInput = document.getElementById('rackVideoFileInput');
+  const rackInput = document.getElementById('rackVideoNumber');
+  const statusEl = document.getElementById('rackVideoStatus');
+  const listEl = document.getElementById('rackVideoResultsList');
+  const countEl = document.getElementById('rackVideoCount');
+  const saveBtn = document.getElementById('btnSaveRackVideoBooks');
+
+  if (!btnUpload || !fileInput) return;
+
+  let rackVideoCandidates = [];
+
+  function renderRackVideoCandidates() {
+    if (countEl) countEl.textContent = rackVideoCandidates.length;
+    if (saveBtn) saveBtn.disabled = rackVideoCandidates.length === 0;
+    if (!listEl) return;
+
+    if (rackVideoCandidates.length === 0) {
+      listEl.innerHTML = '';
+      return;
+    }
+
+    listEl.innerHTML = rackVideoCandidates.map((b, idx) => `
+      <div class="candidate-card" style="padding: 0.75rem 0.9rem; margin-bottom: 0.5rem;">
+        <div style="display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 0.45rem;">
+          <span style="font-size: 0.8rem; font-weight: 800; color: #1e3a8a; background: #dbeafe; padding: 0.15rem 0.55rem; border-radius: 6px;">
+            Rack ${escapeHtml(String(b.rack || '40000'))} &bull; Col ${b.column_num} &bull; Pos #${b.position}
+          </span>
+          <button type="button" class="btn btn-sm btn-outline" onclick="window._removeRackVideoCandidate(${idx})" style="color: #dc2626; border-color: #fca5a5; padding: 0.15rem 0.5rem; font-size: 0.75rem;">Remove</button>
+        </div>
+        <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+          <input type="text" value="${escapeHtml(b.title || '')}" onchange="window._updateRackVideoCandidate(${idx}, 'title', this.value)" placeholder="Title" style="flex: 2; min-width: 160px; padding: 0.4rem 0.6rem; border: 1px solid #cbd5e1; border-radius: 6px; font-weight: 700;">
+          <input type="text" value="${escapeHtml(b.author || '')}" onchange="window._updateRackVideoCandidate(${idx}, 'author', this.value)" placeholder="Author" style="flex: 1; min-width: 120px; padding: 0.4rem 0.6rem; border: 1px solid #cbd5e1; border-radius: 6px;">
+          <input type="number" min="1" value="${b.column_num}" onchange="window._updateRackVideoCandidate(${idx}, 'column_num', parseInt(this.value, 10) || 1)" title="Column" style="width: 68px; padding: 0.4rem; border: 1px solid #cbd5e1; border-radius: 6px;">
+          <input type="number" min="1" value="${b.position}" onchange="window._updateRackVideoCandidate(${idx}, 'position', parseInt(this.value, 10) || 1)" title="Position from top" style="width: 68px; padding: 0.4rem; border: 1px solid #cbd5e1; border-radius: 6px;">
+        </div>
+      </div>
+    `).join('');
+  }
+
+  window._removeRackVideoCandidate = (idx) => {
+    rackVideoCandidates.splice(idx, 1);
+    renderRackVideoCandidates();
+  };
+
+  window._updateRackVideoCandidate = (idx, field, val) => {
+    if (rackVideoCandidates[idx]) rackVideoCandidates[idx][field] = val;
+  };
+
+  async function extractVideoFrames(file, maxFrames = 12, maxWidth = 1024, quality = 0.72) {
+    return new Promise((resolve, reject) => {
+      const video = document.createElement('video');
+      const url = URL.createObjectURL(file);
+      video.preload = 'metadata';
+      video.muted = true;
+      video.playsInline = true;
+      video.src = url;
+
+      video.onerror = () => {
+        URL.revokeObjectURL(url);
+        reject(new Error('Could not read video file in browser.'));
+      };
+
+      video.onloadedmetadata = async () => {
+        try {
+          const duration = video.duration || 1;
+          const targetCount = Math.min(maxFrames, Math.max(3, Math.ceil(duration / 0.8)));
+          const canvas = document.createElement('canvas');
+          const scale = Math.min(1, maxWidth / (video.videoWidth || maxWidth));
+          canvas.width = Math.round((video.videoWidth || 1024) * scale);
+          canvas.height = Math.round((video.videoHeight || 720) * scale);
+          const ctx = canvas.getContext('2d');
+          const frames = [];
+
+          for (let i = 0; i < targetCount; i++) {
+            const t = targetCount === 1 ? 0 : (duration * 0.05) + ((duration * 0.9) * i / (targetCount - 1));
+            await new Promise((res) => {
+              video.onseeked = () => res();
+              video.currentTime = Math.min(duration, Math.max(0, t));
+            });
+            ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+            frames.push(canvas.toDataURL('image/jpeg', quality));
+            if (statusEl) {
+              statusEl.textContent = `Extracting video frames (${i + 1}/${targetCount})...`;
+            }
+          }
+          URL.revokeObjectURL(url);
+          resolve(frames);
+        } catch (err) {
+          URL.revokeObjectURL(url);
+          reject(err);
+        }
+      };
+    });
+  }
+
+  btnUpload.addEventListener('click', () => {
+    fileInput.value = '';
+    fileInput.click();
+  });
+
+  fileInput.addEventListener('change', async () => {
+    const file = fileInput.files && fileInput.files[0];
+    if (!file) return;
+
+    const rackNum = (rackInput && rackInput.value.trim()) ? rackInput.value.trim() : '40000';
+    btnUpload.disabled = true;
+    if (statusEl) statusEl.textContent = 'Reading video & extracting frames...';
+
+    try {
+      const frames = await extractVideoFrames(file);
+      if (statusEl) statusEl.textContent = `Scanning ${frames.length} video frames for Rack ${rackNum} with Gemini AI...`;
+
+      const res = await fetch('/api/books/scan-rack-video', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ frames, rack_number: rackNum })
+      });
+      const data = await res.json();
+      if (!res.ok || data.error) {
+        throw new Error(data.error || 'Failed to scan rack video');
+      }
+
+      rackVideoCandidates = Array.isArray(data.books) ? data.books : [];
+      // Default rack to 40000 (or entered rack number) for every extracted book
+      rackVideoCandidates.forEach(b => { b.rack = rackNum; });
+      renderRackVideoCandidates();
+
+      if (statusEl) {
+        statusEl.textContent = rackVideoCandidates.length > 0
+          ? `✅ Detected ${rackVideoCandidates.length} books across Rack ${rackNum}. Review below and click Save All.`
+          : 'No books clearly detected in the video. Try a slower, well-lit pan.';
+      }
+    } catch (err) {
+      console.error('Rack video scan error:', err);
+      if (statusEl) statusEl.textContent = 'Error: ' + err.message;
+      alert('Rack video scan failed: ' + err.message);
+    } finally {
+      btnUpload.disabled = false;
+      fileInput.value = '';
+    }
+  });
+
+  if (saveBtn) {
+    saveBtn.addEventListener('click', async () => {
+      if (rackVideoCandidates.length === 0) return;
+      saveBtn.disabled = true;
+      saveBtn.textContent = 'Saving Rack Books...';
+      try {
+        const rackNum = (rackInput && rackInput.value.trim()) ? rackInput.value.trim() : '40000';
+        const payloadBooks = rackVideoCandidates.map(b => ({
+          title: b.title,
+          author: b.author || 'Author',
+          genre: b.genre || 'General Non-Fiction',
+          language: b.language || 'English',
+          rack: rackNum,
+          column_num: b.column_num || 1,
+          position: b.position || 1,
+          notes: b.notes || `Scanned from Rack ${rackNum} video`
+        }));
+
+        const res = await fetch('/api/books/bulk', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ books: payloadBooks })
+        });
+        const data = await res.json();
+        if (res.ok && data.success) {
+          if (Array.isArray(data.books)) {
+            rememberAndSyncBookChanges(data.books, []);
+          }
+          clearSearchCache();
+          alert(`🎉 Saved ${data.count} books to Rack ${rackNum}!`);
+          rackVideoCandidates = [];
+          renderRackVideoCandidates();
+          if (statusEl) statusEl.textContent = '';
+          fetchStats();
+        } else {
+          alert('Failed to save rack books: ' + (data.error || 'Server error'));
+        }
+      } catch (err) {
+        alert('Error saving rack books: ' + err.message);
+      } finally {
+        saveBtn.disabled = rackVideoCandidates.length === 0;
+        saveBtn.innerHTML = `💾 Save All (<span id="rackVideoCount">${rackVideoCandidates.length}</span>) Rack Books to Inventory`;
+      }
+    });
+  }
 }
 
 function initBatchB() {

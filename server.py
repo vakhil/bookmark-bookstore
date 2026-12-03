@@ -314,6 +314,17 @@ class BookstoreAPIHandler(SimpleHTTPRequestHandler):
             return
 
         # 2. Bulk Book Addition (Req 1.2 Workflows A & B)
+        elif path == "/api/books/scan-rack-video":
+            frames = body.get("frames", [])
+            rack_num = str(body.get("rack_number") or body.get("rack") or "40000").strip() or "40000"
+            if not frames or not isinstance(frames, list):
+                self._send_json({"error": "Video frames are required."}, 400)
+                return
+            google_key = body.get("google_api_key", None)
+            books = ocr_engine.scan_rack_video_frames(frames=frames, rack_number=rack_num, google_api_key=google_key)
+            self._send_json({"success": True, "rack": rack_num, "books": books, "count": len(books)})
+            return
+
         elif path == "/api/books/bulk":
             books_list = body.get("books", [])
             if not books_list:

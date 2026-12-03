@@ -842,6 +842,136 @@ def predict_genre_with_llm(title: str, author: str = "") -> str:
         return genre_classifier.classify_common_genre("", clean_title)
     except Exception:
         return "General Non-Fiction"
-    except Exception:
-        return "General Non-Fiction"
+
+
+def scan_rack_video_frames(
+    frames: List[str],
+    rack_number: str = "40000",
+    google_api_key: Optional[str] = None
+) -> List[Dict[str, Any]]:
+    """
+    Analyzes sequential video frames of a bookstore rack using Google Gemini Vision AI.
+    Books in a rack are arranged in vertical columns (top to bottom = position 1, 2, 3...).
+    Returns deduplicated book records with rack, column_num, and position from top.
+    """
+    if not frames:
+        return []
+
+    api_key = google_api_key if is_valid_google_key(google_api_key) else get_google_api_key()
+    if not api_key:
+        return []
+
+    clean_rack = str(rack_number or "40000").strip() or "40000"
+
+    prompt = f"""You are a bookstore inventory scanner analyzing sequential frames from a video panning across Rack {clean_rack}.
+In this bookstore rack, books are arranged neatly in vertical columns (one line of books stacked/lined from top to bottom is a column, and the rack has 1 or more columns).
+
+Instructions:
+1. Examine all frames in order from start to finish.
+2. Identify every distinct book visible in the rack.
+3. Deduplicate books that appear across multiple overlapping frames so each physical book is listed ONLY ONCE.
+4. For each book, assign:
+   - "title": Exact book title visible on the spine or cover.
+   - "author": Author name if visible (or "Author" if not legible).
+   - "genre": Likely genre/category (e.g. Fiction, Self-Help, History, Business & Economics, Philosophy, Science & Technology, General Non-Fiction).
+   - "language": Language of the book (default "English").
+   - "column_num": Integer column number (1 for the first column of books, 2 for the next column, etc.).
+   - "position": Integer position from the top within that column (1 = top-most book in that column, 2 = second from top, etc.).
+
+Return STRICTLY a valid JSON array of objects with those keys, sorted by column_num ascending then position ascending. Do not include markdown fences or extra text."""
+
+    parts: List[Dict[str, Any]] = [{"text": prompt}]
+    for frame in frames[:16]:
+        if not frame or not isinstance(frame, str):
+            continue
+        mime_type = "image/jpeg"
+        b64 = frame.strip()
+        if b64.startswith("data:") and "," in b64:
+            header, b64 = b64.split(",", 1)
+            if "image/png" in header:
+                mime_type = "image/png"
+            elif "image/webp" in header:
+                mime_type = "image/webp"
+        parts.append({"inlineData": {"mimeType": mime_type, "data": b64}})
+
+    if len(parts) <= 1:
+        return []
+
+    payload = {
+        "contents": [{"parts": parts}],
+        "generationConfig": {"temperature": 0.1, "responseMimeType": "application/json"}
+    }
+
+    models_to_try = ["gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-flash-latest"]
+    raw_items = None
+    for model in models_to_try:
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
+        try:
+            req = urllib.request.Request(
+                url,
+                data=json.dumps(payload).encode("utf-8"),
+                headers={"Content-Type": "application/json", "x-goog-api-key": api_key}
+            )
+            with urllib.request.urlopen(req, timeout=45) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+                text = data["candidates"][0]["content"]["parts"][0]["text"].strip()
+                if text.startswith("```"):
+                    text = re.sub(r"^```[a-z]*\n|\n```$", "", text, flags=re.MULTILINE).strip()
+                parsed = json.loads(text)
+                if isinstance(parsed, dict) and isinstance(parsed.get("books"), list):
+                    parsed = parsed["books"]
+                if isinstance(parsed, list):
+                    raw_items = parsed
+                    break
+        except Exception as e:
+            print(f"Gemini rack video model {model} notice: {e}")
+            continue
+
+    if not raw_items:
+        return []
+
+    results = []
+    seen = set()
+    for item in raw_items:
+        if not isinstance(item, dict):
+            continue
+        title = (item.get("title") or "").strip()
+        if not title:
+            continue
+        author = (item.get("author") or "Author").strip() or "Author"
+        raw_genre = (item.get("genre") or "").strip()
+        genre = genre_classifier.classify_common_genre(raw_genre, title)
+        language = (item.get("language") or "English").strip() or "English"
+
+        try:
+            col = int(item.get("column_num") or 1)
+            if col < 1:
+                col = 1
+        except (ValueError, TypeError):
+            col = 1
+        try:
+            pos = int(item.get("position") or 1)
+            if pos < 1:
+                pos = 1
+        except (ValueError, TypeError):
+            pos = 1
+
+        dedup_key = (title.lower(), col)
+        if dedup_key in seen:
+            continue
+        seen.add(dedup_key)
+
+        results.append({
+            "title": title,
+            "author": author,
+            "genre": genre,
+            "language": language,
+            "rack": clean_rack,
+            "column_num": col,
+            "position": pos,
+            "notes": f"Scanned from Rack {clean_rack} video"
+        })
+
+    results.sort(key=lambda x: (x["column_num"], x["position"]))
+    return results
 

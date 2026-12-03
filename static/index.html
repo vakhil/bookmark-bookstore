@@ -682,8 +682,49 @@
           <span class="id-tag">ID Auto-Generated</span>
         </div>
 
+        <div class="add-mode-nav" id="rackAddModeSwitcher" style="margin-bottom: 1rem;">
+          <button type="button" class="add-mode-btn active" id="btnModeRackVideo" onclick="document.getElementById('sectionRackVideoAdd').style.display='block'; document.getElementById('sectionStackAdd').style.display='none'; this.classList.add('active'); document.getElementById('btnModeStackAdd').classList.remove('active');">
+            <span>🎥</span> Add Rack Books (Video)
+          </button>
+          <button type="button" class="add-mode-btn" id="btnModeStackAdd" onclick="document.getElementById('sectionRackVideoAdd').style.display='none'; document.getElementById('sectionStackAdd').style.display='block'; this.classList.add('active'); document.getElementById('btnModeRackVideo').classList.remove('active');">
+            <span>📚</span> Add Stacks of Books
+          </button>
+        </div>
+
+        <!-- ==================== ADD RACK BOOKS (VIDEO) ==================== -->
+        <div id="sectionRackVideoAdd" class="add-mode-content">
+          <div style="background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 12px; padding: 1.5rem; margin-bottom: 1rem;">
+            <div style="text-align: center; max-width: 600px; margin: 0 auto 1.25rem;">
+              <div style="font-size: 2.3rem; margin-bottom: 0.4rem;">🎥</div>
+              <h3 style="margin: 0 0 0.35rem; color: #1e293b; font-size: 1.3rem;">Add Rack Books from Video</h3>
+              <p style="margin: 0 0 1.15rem; color: #64748b; font-size: 0.9rem; line-height: 1.45;">
+                Enter the Rack Number (default <b>40000</b> for testing) and upload a video panning across the rack. AI extracts every book and assigns its <b>Column</b> and <b>Position from Top</b>.
+              </p>
+
+              <div style="display: flex; gap: 0.75rem; justify-content: center; align-items: flex-end; flex-wrap: wrap; margin-bottom: 1rem;">
+                <div style="text-align: left; min-width: 170px;">
+                  <label for="rackVideoNumber" style="display: block; font-size: 0.78rem; font-weight: 700; color: #1e3a8a; margin-bottom: 0.25rem;">Rack Number</label>
+                  <input type="text" id="rackVideoNumber" value="40000" placeholder="e.g. 40000" style="width: 100%; padding: 0.65rem 0.85rem; border: 1.5px solid #93c5fd; border-radius: 8px; font-size: 1rem; font-weight: 800; color: #1e3a8a; background: #ffffff;">
+                </div>
+                <button type="button" class="btn btn-primary" id="btnUploadRackVideo" style="font-size: 1rem; padding: 0.72rem 1.5rem; display: inline-flex; align-items: center; gap: 0.5rem; cursor: pointer; border-radius: 8px; font-weight: 700; height: 46px;">
+                  <span>🎬</span> Upload Rack Video
+                </button>
+              </div>
+
+              <input type="file" id="rackVideoFileInput" accept="video/*" class="hidden-file-input">
+              <div id="rackVideoStatus" class="photo-meta" style="margin-top: 0.5rem; font-weight: 600;"></div>
+            </div>
+
+            <div id="rackVideoResultsList" class="candidates-cards-list"></div>
+
+            <button type="button" class="btn btn-success btn-block" id="btnSaveRackVideoBooks" disabled style="font-size: 1.05rem; padding: 0.85rem; margin-top: 1rem;">
+              💾 Save All (<span id="rackVideoCount">0</span>) Rack Books to Inventory
+            </button>
+          </div>
+        </div>
+
         <!-- ==================== ADD STACKS OF BOOKS ==================== -->
-        <div id="sectionStackAdd" class="add-mode-content">
+        <div id="sectionStackAdd" class="add-mode-content" style="display: none;">
           <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 1.5rem; margin-bottom: 1rem;">
             <div style="text-align: center; max-width: 600px; margin: 0 auto 1.25rem;">
               <div style="font-size: 2.4rem; margin-bottom: 0.5rem;">📚</div>
@@ -1065,6 +1106,6 @@
 
   </div> <!-- End #appGuardedContent -->
 
-  <script src="/app.js?v=5.3"></script>
+  <script src="/app.js?v=5.4"></script>
 </body>
 </html>
