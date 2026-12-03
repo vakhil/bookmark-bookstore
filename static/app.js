@@ -3915,24 +3915,30 @@ function initRackVideoAdd() {
         position: b.position || 1,
         notes: b.notes || `Scanned from Rack ${col.rack} video`
       }));
-      const res = await fetch('/api/books/bulk', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ books: payloadBooks })
-      });
-      const data = await res.json();
-      if (res.ok && data.success) {
-        col.saved = true;
+
+      // Upload 5 books at a time until the column is done
+      const batchSize = 5;
+      for (let i = 0; i < payloadBooks.length; i += batchSize) {
+        const chunk = payloadBooks.slice(i, i + batchSize);
+        const res = await fetch('/api/books/bulk', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ books: chunk })
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success) {
+          alert(`Failed to save Column ${col.colNum} (batch ${Math.floor(i / batchSize) + 1}): ` + (data.error || 'Server error'));
+          return false;
+        }
         if (Array.isArray(data.books)) {
           rememberAndSyncBookChanges(data.books, []);
         }
-        clearSearchCache();
-        fetchStats();
-        return true;
-      } else {
-        alert(`Failed to save Column ${col.colNum}: ` + (data.error || 'Server error'));
-        return false;
       }
+
+      col.saved = true;
+      clearSearchCache();
+      fetchStats();
+      return true;
     } catch (err) {
       alert(`Error saving Column ${col.colNum}: ` + err.message);
       return false;
