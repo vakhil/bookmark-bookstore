@@ -194,7 +194,7 @@ def _app_dispatch(environ, start_response):
         elif path == "/api/racks/versions":
             rack = query_params.get("rack", [""])[0]
             res = database.get_rack_versions(rack)
-            return json_response(start_response, res, status=200 if not res.get("error") else 400)
+            return json_response(start_response, res, 200 if not res.get("error") else 400)
 
         elif path == "/api/config/google-key":
             key = ocr_engine.get_google_api_key()
@@ -320,15 +320,15 @@ def _app_dispatch(environ, start_response):
             rack = body.get("rack") or body.get("rack_number") or ""
             notes = body.get("notes", "")
             res = database.archive_rack_version(rack, notes=notes)
-            return json_response(start_response, res, status=200 if not res.get("error") else 400)
+            return json_response(start_response, res, 200 if not res.get("error") else 400)
 
         elif path == "/api/racks/revert-version":
             rack = body.get("rack") or body.get("rack_number") or ""
             version_num = body.get("version_num")
             if version_num is None:
-                return json_response(start_response, {"error": "version_num is required."}, status=400)
+                return json_response(start_response, {"error": "version_num is required."}, 400)
             res = database.revert_rack_version(rack, int(version_num))
-            return json_response(start_response, res, status=200 if not res.get("error") else 400)
+            return json_response(start_response, res, 200 if not res.get("error") else 400)
 
         elif path in ("/api/books/bulk", "/api/books/batch-a", "/api/books/batch-b"):
             books_list = body.get("books", [])
