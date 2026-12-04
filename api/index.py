@@ -191,6 +191,11 @@ def _app_dispatch(environ, start_response):
             res = database.get_pending_sync_books()
             return json_response(start_response, res)
 
+        elif path == "/api/racks/versions":
+            rack = query_params.get("rack", [""])[0]
+            res = database.get_rack_versions(rack)
+            return json_response(start_response, res, status=200 if not res.get("error") else 400)
+
         elif path == "/api/config/google-key":
             key = ocr_engine.get_google_api_key()
             # Security: Never expose raw API key to the client
@@ -297,6 +302,7 @@ def _app_dispatch(environ, start_response):
             rack_num = str(body.get("rack_number") or body.get("rack") or "40000").strip() or "40000"
             column_hint = body.get("column_hint")
             known_titles = body.get("known_titles") or []
+            audio_clip = body.get("audio_clip")
             if not frames or not isinstance(frames, list):
                 return json_response(start_response, {"error": "Video frames are required."}, status=400)
             google_key = body.get("google_api_key", None)
@@ -305,9 +311,24 @@ def _app_dispatch(environ, start_response):
                 rack_number=rack_num,
                 google_api_key=google_key,
                 column_hint=column_hint,
-                known_titles=known_titles
+                known_titles=known_titles,
+                audio_clip=audio_clip
             )
             return json_response(start_response, {"success": True, "rack": rack_num, "books": books, "count": len(books)})
+
+        elif path == "/api/racks/archive-version":
+            rack = body.get("rack") or body.get("rack_number") or ""
+            notes = body.get("notes", "")
+            res = database.archive_rack_version(rack, notes=notes)
+            return json_response(start_response, res, status=200 if not res.get("error") else 400)
+
+        elif path == "/api/racks/revert-version":
+            rack = body.get("rack") or body.get("rack_number") or ""
+            version_num = body.get("version_num")
+            if version_num is None:
+                return json_response(start_response, {"error": "version_num is required."}, status=400)
+            res = database.revert_rack_version(rack, int(version_num))
+            return json_response(start_response, res, status=200 if not res.get("error") else 400)
 
         elif path in ("/api/books/bulk", "/api/books/batch-a", "/api/books/batch-b"):
             books_list = body.get("books", [])
