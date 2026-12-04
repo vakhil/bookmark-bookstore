@@ -187,6 +187,12 @@ class BookstoreAPIHandler(SimpleHTTPRequestHandler):
             self._send_json({"title": title, "author": author, "genre": suggested})
             return
 
+        elif path == "/api/racks/versions":
+            rack = query_params.get("rack", [""])[0]
+            res = database.get_rack_versions(rack)
+            self._send_json(res, 200 if not res.get("error") else 400)
+            return
+
         elif path == "/api/config/google-key":
             key = ocr_engine.get_google_api_key()
             # Security: Never expose raw API key to the client
@@ -333,6 +339,23 @@ class BookstoreAPIHandler(SimpleHTTPRequestHandler):
                 audio_clip=audio_clip
             )
             self._send_json({"success": True, "rack": rack_num, "books": books, "count": len(books)})
+            return
+
+        elif path == "/api/racks/archive-version":
+            rack = body.get("rack") or body.get("rack_number") or ""
+            notes = body.get("notes", "")
+            res = database.archive_rack_version(rack, notes=notes)
+            self._send_json(res, 200 if not res.get("error") else 400)
+            return
+
+        elif path == "/api/racks/revert-version":
+            rack = body.get("rack") or body.get("rack_number") or ""
+            version_num = body.get("version_num")
+            if version_num is None:
+                self._send_json({"error": "version_num is required."}, 400)
+                return
+            res = database.revert_rack_version(rack, int(version_num))
+            self._send_json(res, 200 if not res.get("error") else 400)
             return
 
         elif path == "/api/books/bulk":

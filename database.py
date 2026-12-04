@@ -680,6 +680,20 @@ def init_db(force_reseed: bool = False):
             )
         """)
 
+        # 7b. Rack version snapshots for safe replacement & revert
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS rack_versions (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                rack INTEGER NOT NULL,
+                version_num INTEGER NOT NULL,
+                book_count INTEGER NOT NULL DEFAULT 0,
+                books_json LONGTEXT NOT NULL,
+                notes TEXT DEFAULT '',
+                created_at TEXT NOT NULL
+            )
+        """)
+        cursor.execute("CREATE INDEX IF NOT EXISTS idx_rack_versions_rack ON rack_versions(rack, version_num)")
+
         # 8. Create indexes for high-speed queries
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_books_id ON books(book_id)")
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_books_status ON books(status)")
@@ -3936,6 +3950,270 @@ def authenticate_user(username: str, password: str) -> Optional[Dict[str, Any]]:
     except Exception:
         pass
     return None
+
+
+def _ensure_rack_versions_table(cursor):
+    """Ensures the rack_versions snapshot table exists."""
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS rack_versions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            rack INTEGER NOT NULL,
+            version_num INTEGER NOT NULL,
+            book_count INTEGER NOT NULL DEFAULT 0,
+            books_json LONGTEXT NOT NULL,
+            notes TEXT DEFAULT '',
+            created_at TEXT NOT NULL
+        )
+    """)
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_rack_versions_rack ON rack_versions(rack, version_num)")
+
+
+def archive_rack_version(rack_val: Any, notes: str = "", user: str = "Staff") -> Dict[str, Any]:
+    """
+    Snapshots all currently active books in the given rack into rack_versions as version x,
+    and removes them from the active books table so the new scan (version x + 1) replaces them.
+    """
+    rack_int = parse_rack_value(rack_val)
+    if rack_int is None:
+        return {"error": f"Invalid rack number: {rack_val}"}
+
+    now_iso = datetime.now().isoformat()
+    with db_lock:
+        conn = get_db_connection()
+        cursor = conn.cursor()
+        _ensure_rack_versions_table(cursor)
+
+        cursor.execute("SELECT COALESCE(MAX(version_num), 0) AS max_v FROM rack_versions WHERE rack = ?", (rack_int,))
+        max_row = cursor.fetchone()
+        max_v = int((dict(max_row).get("max_v") if hasattr(max_row, "__getitem__") else max_row[0]) or 0)
+
+        cursor.execute(
+            "SELECT * FROM books WHERE rack = ? ORDER BY column_num, position, id",
+            (rack_int,)
+        )
+        active_rows = [dict(r) for r in cursor.fetchall()]
+
+        if not active_rows:
+            conn.commit()
+            conn.close()
+            return {
+                "success": True,
+                "rack": rack_int,
+                "archived_version": None,
+                "new_version": max_v + 1,
+                "archived_count": 0
+            }
+
+        archived_v = max_v + 1
+        new_v = archived_v + 1
+        note_text = (notes or "").strip() or f"Replaced by Rack {rack_int} scan (v{new_v})"
+
+        cursor.execute(
+            """
+            INSERT INTO rack_versions (rack, version_num, book_count, books_json, notes, created_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (rack_int, archived_v, len(active_rows), json.dumps(active_rows), note_text, now_iso)
+        )
+
+        cursor.execute("DELETE FROM books WHERE rack = ?", (rack_int,))
+        for r in active_rows:
+            bid = r.get("book_id")
+            if bid:
+                record_pending_book_change(cursor, bid, "DELETE", {"book_id": bid}, now_iso)
+
+        cursor.execute(
+            """
+            INSERT INTO audit_log (action, book_id, before_data, after_data, timestamp, user, notes)
+            VALUES ('ARCHIVE_RACK_VERSION', ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                f"RACK-{rack_int}",
+                json.dumps({"rack": rack_int, "archived_version": archived_v, "count": len(active_rows)}),
+                json.dumps({"new_version": new_v}),
+                now_iso,
+                user,
+                note_text
+            )
+        )
+
+        conn.commit()
+        conn.close()
+
+    notify_inventory_changed()
+    return {
+        "success": True,
+        "rack": rack_int,
+        "archived_version": archived_v,
+        "new_version": new_v,
+        "archived_count": len(active_rows)
+    }
+
+
+def get_rack_versions(rack_val: Any) -> Dict[str, Any]:
+    """Returns active book count and all archived version snapshots for a rack."""
+    rack_int = parse_rack_value(rack_val)
+    if rack_int is None:
+        return {"error": f"Invalid rack number: {rack_val}", "versions": [], "active_count": 0}
+
+    with db_lock:
+        conn = get_db_connection()
+        cursor = conn.cursor()
+        _ensure_rack_versions_table(cursor)
+
+        cursor.execute("SELECT COUNT(*) AS cnt FROM books WHERE rack = ?", (rack_int,))
+        cnt_row = cursor.fetchone()
+        active_count = int((dict(cnt_row).get("cnt") if hasattr(cnt_row, "__getitem__") else cnt_row[0]) or 0)
+
+        cursor.execute(
+            """
+            SELECT id, rack, version_num, book_count, notes, created_at
+            FROM rack_versions
+            WHERE rack = ?
+            ORDER BY version_num DESC
+            """,
+            (rack_int,)
+        )
+        versions = [dict(r) for r in cursor.fetchall()]
+        conn.close()
+
+    max_archived = versions[0]["version_num"] if versions else 0
+    return {
+        "success": True,
+        "rack": rack_int,
+        "active_count": active_count,
+        "current_version": max_archived + 1,
+        "versions": versions
+    }
+
+
+def revert_rack_version(rack_val: Any, version_num: int, user: str = "Staff") -> Dict[str, Any]:
+    """
+    Restores a previously archived version of a rack back into the active books table.
+    Any currently active books on that rack are archived first so nothing is lost.
+    """
+    rack_int = parse_rack_value(rack_val)
+    if rack_int is None:
+        return {"error": f"Invalid rack number: {rack_val}"}
+
+    now_iso = datetime.now().isoformat()
+    with db_lock:
+        conn = get_db_connection()
+        cursor = conn.cursor()
+        _ensure_rack_versions_table(cursor)
+
+        cursor.execute(
+            "SELECT * FROM rack_versions WHERE rack = ? AND version_num = ? LIMIT 1",
+            (rack_int, int(version_num))
+        )
+        target_row = cursor.fetchone()
+        if not target_row:
+            conn.close()
+            return {"error": f"Version {version_num} for Rack {rack_int} not found."}
+
+        target_data = dict(target_row)
+        try:
+            books_to_restore = json.loads(target_data.get("books_json") or "[]")
+        except Exception:
+            books_to_restore = []
+
+        # Archive current active books on this rack before replacing
+        cursor.execute("SELECT COALESCE(MAX(version_num), 0) AS max_v FROM rack_versions WHERE rack = ?", (rack_int,))
+        max_row = cursor.fetchone()
+        max_v = int((dict(max_row).get("max_v") if hasattr(max_row, "__getitem__") else max_row[0]) or 0)
+
+        cursor.execute("SELECT * FROM books WHERE rack = ? ORDER BY column_num, position, id", (rack_int,))
+        current_rows = [dict(r) for r in cursor.fetchall()]
+        archived_current_v = None
+        if current_rows:
+            archived_current_v = max_v + 1
+            cursor.execute(
+                """
+                INSERT INTO rack_versions (rack, version_num, book_count, books_json, notes, created_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    rack_int,
+                    archived_current_v,
+                    len(current_rows),
+                    json.dumps(current_rows),
+                    f"Saved before reverting Rack {rack_int} to v{version_num}",
+                    now_iso
+                )
+            )
+
+        cursor.execute("DELETE FROM books WHERE rack = ?", (rack_int,))
+        for r in current_rows:
+            bid = r.get("book_id")
+            if bid:
+                record_pending_book_change(cursor, bid, "DELETE", {"book_id": bid}, now_iso)
+
+        restored_count = 0
+        for b in books_to_restore:
+            bid = (b.get("book_id") or "").strip()
+            if not bid:
+                continue
+            cursor.execute("DELETE FROM books WHERE book_id = ?", (bid,))
+            cursor.execute(
+                """
+                INSERT INTO books (
+                    book_id, title, author, genre, simple_genre, language,
+                    rack, column_num, position, location_english, notes,
+                    status, selling_price, created_at, updated_at,
+                    unassigned_since, image_url, summary
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    bid,
+                    b.get("title") or "Untitled",
+                    b.get("author") or "Author",
+                    b.get("genre") or "",
+                    b.get("simple_genre") or "",
+                    b.get("language") or "English",
+                    rack_int,
+                    b.get("column_num"),
+                    b.get("position"),
+                    b.get("location_english") or "",
+                    b.get("notes") or "",
+                    b.get("status") or "Available",
+                    b.get("selling_price"),
+                    b.get("created_at") or now_iso,
+                    now_iso,
+                    b.get("unassigned_since"),
+                    b.get("image_url") or "",
+                    b.get("summary") or ""
+                )
+            )
+            record_pending_book_change(cursor, bid, "UPSERT", b, now_iso)
+            restored_count += 1
+
+        cursor.execute(
+            """
+            INSERT INTO audit_log (action, book_id, before_data, after_data, timestamp, user, notes)
+            VALUES ('REVERT_RACK_VERSION', ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                f"RACK-{rack_int}",
+                json.dumps({"archived_current_version": archived_current_v, "replaced_count": len(current_rows)}),
+                json.dumps({"reverted_to": version_num, "restored_count": restored_count}),
+                now_iso,
+                user,
+                f"Reverted Rack {rack_int} to v{version_num}"
+            )
+        )
+
+        conn.commit()
+        conn.close()
+
+    notify_inventory_changed()
+    return {
+        "success": True,
+        "rack": rack_int,
+        "reverted_to": int(version_num),
+        "restored_count": restored_count,
+        "archived_previous_version": archived_current_v
+    }
+
 
 
 

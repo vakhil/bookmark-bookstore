@@ -3829,8 +3829,74 @@ function initRackVideoAdd() {
   const listEl = document.getElementById('rackVideoResultsList');
   const countEl = document.getElementById('rackVideoCount');
   const saveBtn = document.getElementById('btnSaveRackVideoBooks');
+  const verSummaryEl = document.getElementById('rackVersionSummary');
+  const verListEl = document.getElementById('rackVersionsList');
+  const btnRefreshVersions = document.getElementById('btnRefreshRackVersions');
 
   if (!btnUpload || !fileInput) return;
+
+  async function loadRackVersions(explicitRack) {
+    const rackVal = (explicitRack || (rackInput && rackInput.value.trim()) || '40000').trim();
+    if (!verSummaryEl || !verListEl) return;
+    verSummaryEl.textContent = `Checking Rack ${rackVal} versions...`;
+    try {
+      const res = await fetch(`/api/racks/versions?rack=${encodeURIComponent(rackVal)}`);
+      const data = await res.json();
+      if (!res.ok || data.error) {
+        verSummaryEl.textContent = data.error || `Could not load Rack ${rackVal} versions`;
+        verListEl.innerHTML = '';
+        return;
+      }
+      const versions = Array.isArray(data.versions) ? data.versions : [];
+      verSummaryEl.textContent = `Rack ${data.rack}: ${data.active_count} active book(s) (Current Version ${data.current_version})`;
+      if (versions.length === 0) {
+        verListEl.innerHTML = `<span style="color:#64748b;font-size:0.8rem;">No previous versions archived yet for Rack ${data.rack}. Scanning replaces active books and archives the previous set here.</span>`;
+        return;
+      }
+      verListEl.innerHTML = versions.map((v) => {
+        const dt = v.created_at ? new Date(v.created_at).toLocaleString() : '';
+        return `
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;padding:0.35rem 0.5rem;background:#fff;border:1px solid #dbeafe;border-radius:6px;">
+            <span><b>Version ${v.version_num}</b> — ${v.book_count} book(s) <span style="color:#64748b;font-size:0.78rem;">(${dt})</span></span>
+            <button type="button" onclick="window._revertRackToVersion(${data.rack}, ${v.version_num})" style="padding:0.25rem 0.65rem;font-size:0.78rem;font-weight:700;background:#f59e0b;color:#fff;border:none;border-radius:5px;cursor:pointer;">↩️ Revert to v${v.version_num}</button>
+          </div>
+        `;
+      }).join('');
+    } catch (err) {
+      verSummaryEl.textContent = `Version check failed: ${err.message}`;
+    }
+  }
+
+  window._revertRackToVersion = async (rackNum, versionNum) => {
+    if (!confirm(`Revert Rack ${rackNum} back to Version ${versionNum}? Current active books in Rack ${rackNum} will be archived safely.`)) return;
+    if (statusEl) statusEl.textContent = `⏳ Reverting Rack ${rackNum} to Version ${versionNum}...`;
+    try {
+      const res = await fetch('/api/racks/revert-version', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ rack: rackNum, version_num: versionNum })
+      });
+      const data = await res.json();
+      if (!res.ok || data.error) {
+        throw new Error(data.error || 'Revert failed');
+      }
+      if (statusEl) statusEl.textContent = `✅ Reverted Rack ${rackNum} to Version ${versionNum} (${data.restored_count} books restored)!`;
+      clearSearchCache();
+      fetchStats();
+      await loadRackVersions(String(rackNum));
+    } catch (err) {
+      if (statusEl) statusEl.textContent = 'Revert error: ' + err.message;
+      alert('Failed to revert rack: ' + err.message);
+    }
+  };
+
+  if (btnRefreshVersions) {
+    btnRefreshVersions.addEventListener('click', () => loadRackVersions());
+  }
+  if (rackInput) {
+    rackInput.addEventListener('change', () => loadRackVersions());
+  }
+  loadRackVersions();
 
   // Array of { colNum, rack, books: [...], saved: false, saving: false }
   let rackColumns = [];
@@ -4140,6 +4206,7 @@ function initRackVideoAdd() {
         statusEl.textContent = '⏳ Finishing background DB uploads...';
       }
       await state.saveChain;
+      await loadRackVersions(rackNum);
 
       if (statusEl) {
         const totalDetected = rackColumns.reduce((a, c) => a + c.books.length, 0);
@@ -4192,6 +4259,25 @@ function initRackVideoAdd() {
     for (const rc of sortedRawCols) {
       const grpBooks = colGroupsMap.get(rc) || [];
       if (grpBooks.length === 0) continue;
+
+      if (!state.archiveStarted) {
+        state.archiveStarted = true;
+        state.saveChain = state.saveChain.then(async () => {
+          const archRes = await fetch('/api/racks/archive-version', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ rack: rackNum, notes: `Replaced by new Rack ${rackNum} scan` })
+          });
+          const archData = await archRes.json();
+          if (!archRes.ok || archData.error) {
+            throw new Error(archData.error || 'Failed to archive previous rack version');
+          }
+          if (archData.archived_count > 0 && statusEl) {
+            statusEl.textContent = `📦 Archived previous Rack ${rackNum} (${archData.archived_count} books) as Version ${archData.archived_version}; saving Version ${archData.new_version}...`;
+          }
+        });
+      }
+
       const assignedCol = (useSpokenColumns && rc >= 1) ? rc : state.nextColNum;
       state.nextColNum = Math.max(state.nextColNum + (useSpokenColumns ? 0 : 1), assignedCol + 1);
 
@@ -4284,6 +4370,7 @@ function initRackVideoAdd() {
 
         if (statusEl) statusEl.textContent = '⏳ Finishing background DB uploads...';
         await state.saveChain;
+        await loadRackVersions(rackNum);
 
         if (statusEl) {
           const totalDetected = rackColumns.reduce((a, c) => a + c.books.length, 0);
