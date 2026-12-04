@@ -687,7 +687,7 @@ def init_db(force_reseed: bool = False):
                 rack INTEGER NOT NULL,
                 version_num INTEGER NOT NULL,
                 book_count INTEGER NOT NULL DEFAULT 0,
-                books_json LONGTEXT NOT NULL,
+                books_json TEXT NOT NULL,
                 notes TEXT DEFAULT '',
                 created_at TEXT NOT NULL
             )
@@ -3960,7 +3960,7 @@ def _ensure_rack_versions_table(cursor):
             rack INTEGER NOT NULL,
             version_num INTEGER NOT NULL,
             book_count INTEGER NOT NULL DEFAULT 0,
-            books_json LONGTEXT NOT NULL,
+            books_json TEXT NOT NULL,
             notes TEXT DEFAULT '',
             created_at TEXT NOT NULL
         )
